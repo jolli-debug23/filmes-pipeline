@@ -1,7 +1,7 @@
 ---
 title: "Diagnóstico de Qualidade: Filmes (TMDB + OMDB)"
 subtitle: "Atividade Prática Etapa 1: Introdução à Ciência de Dados"
-author: "[preencher: nome e matrícula de cada integrante]"
+author: "João Victor Oliveira Silva (20231SI0005) e Akilan Henderson Ribeiro Gomes (20222SI0024)"
 date: today
 format:
   html:
