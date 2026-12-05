@@ -1,7 +1,7 @@
 {
-  "date": "2026-11-17",
-  "tmdb_requests_today": 1246,
-  "omdb_requests_today": 620,
+  "date": "2026-12-05",
+  "tmdb_requests_today": 0,
+  "omdb_requests_today": 0,
   "pendentes_omdb": [],
   "universo": {
     "data_inicial": "2000-01-01",

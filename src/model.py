@@ -135,12 +135,19 @@ for _nome, _expr, _classe in MEDIDAS:
         )
     )
 
-# A fato agregada confere contra a fato de onde vem: a mesma conta, sem
-# o GROUP BY. O filtro é o mesmo da agregada (só filmes com registro no
-# OMDB), e a junção com a ponte repete o filme em cada gênero dele.
+# O universo da fato agregada fica definido AQUI, num lugar só: a agregada é
+# montada a partir dele e a conferência lê dele, então os dois lados não podem
+# divergir. Duas regras:
+#   1. sem a parte guardada (dim_data.parte_guardada): ela só pode ser aberta na
+#      Etapa 3, no analise.py, para confirmar ou derrubar as hipóteses;
+#   2. só filmes com registro no OMDB (sem registro, a ausência de Oscar não quer
+#      dizer nada).
+# A junção com a ponte repete o filme em cada gênero dele.
 _ORIGEM_AGREGADA = (
-    "FROM fato_filme f JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id "
-    "WHERE COALESCE(f.tem_dado_omdb, 0) = 1"
+    "FROM fato_filme f "
+    "JOIN dim_data d ON f.data_lancamento = d.data "
+    "JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id "
+    "WHERE NOT d.parte_guardada AND f.tem_dado_omdb = 1"
 )
 CONFERENCIA_AGREGADA = [
     ("n_filmes (par filme-gênero)", f"SELECT COUNT(*) {_ORIGEM_AGREGADA}", "n_filmes"),
@@ -304,11 +311,12 @@ def agregada(con: duckdb.DuckDBPyConnection) -> None:
     # Granularidade: uma linha por década e gênero. Um filme com três
     # gêneros entra em três linhas, então n_filmes NÃO soma o total de
     # filmes quando se juntam gêneros.
-    # Filtro que fica: só filmes com registro no OMDB (sem registro, a
+    # Filtros que ficam (os de _ORIGEM_AGREGADA): sem a parte guardada, que só
+    # a Etapa 3 pode abrir, e só filmes com registro no OMDB (sem registro, a
     # ausência de Oscar não quer dizer nada).
     # Chave que se perde: o tmdb_id (da linha agregada não se volta ao filme).
     con.execute(
-        """
+        f"""
         CREATE TABLE fato_oscar_genero_decada AS
         SELECT d.decada,
                p.genero_sk,
@@ -321,10 +329,7 @@ def agregada(con: duckdb.DuckDBPyConnection) -> None:
                ROUND(SUM(f.nota_imdb), 2) AS soma_nota_imdb,
                COUNT(f.metascore) AS n_com_metascore,
                ROUND(SUM(f.metascore), 2) AS soma_metascore
-        FROM fato_filme f
-        JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id
-        LEFT JOIN dim_data d ON d.data = f.data_lancamento
-        WHERE COALESCE(f.tem_dado_omdb, 0) = 1
+        {_ORIGEM_AGREGADA}
         GROUP BY d.decada, p.genero_sk
         """
     )
