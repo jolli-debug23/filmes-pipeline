@@ -35,7 +35,18 @@ SELECT f.tmdb_id, d.ano, d.decada,
        CASE WHEN f.orcamento IS NULL THEN NULL
             ELSE 'Q' || CAST(NTILE(4) OVER (PARTITION BY (f.orcamento IS NULL)
                                             ORDER BY f.orcamento) AS VARCHAR)
-       END AS faixa_orcamento
+       END AS faixa_orcamento,
+       -- faixas de nota: as mesmas da exploração (P3)
+       CASE WHEN f.metascore IS NULL THEN NULL
+            WHEN f.metascore < 40 THEN '1. menos de 40'
+            WHEN f.metascore < 60 THEN '2. 40 a 59'
+            WHEN f.metascore < 80 THEN '3. 60 a 79'
+            ELSE '4. 80 ou mais' END AS faixa_metascore,
+       CASE WHEN f.nota_imdb IS NULL THEN NULL
+            WHEN f.nota_imdb < 6 THEN '1. menos de 6'
+            WHEN f.nota_imdb < 7 THEN '2. 6 a 6,9'
+            WHEN f.nota_imdb < 8 THEN '3. 7 a 7,9'
+            ELSE '4. 8 ou mais' END AS faixa_imdb
 FROM {T['fato_filme']} f
 JOIN {T['dim_data']} d ON f.data_lancamento = d.data
 JOIN {T['dim_perfil']} p USING (perfil_sk)
@@ -66,7 +77,7 @@ JOIN {T['dim_genero']} g USING (genero_sk)
 # ---------------------------------------------------------------------------
 _DIM_FILME = ["ano", "decada", "tem_franquia", "origem_coleta", "status",
               "pais_producao", "idioma_original", "faixa_orcamento",
-              "teve_oscar", "tem_dado_omdb"]
+              "faixa_metascore", "faixa_imdb", "teve_oscar", "tem_dado_omdb"]
 
 CATALOGO = {
     "fatos": {
