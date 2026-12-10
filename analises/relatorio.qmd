@@ -34,9 +34,9 @@ ele].
 ## Começo — resumo executivo
 
 **Ideia principal.** A exploração encontrou diferenças descritivas na
-proporção de filmes indicados ou vencedores do Oscar por gênero e por faixa de
-notas, mas esses sinais ainda precisam ser avaliados na parte guardada antes
-de orientar uma decisão de gestão.
+proporção de filmes com indicação ao Oscar (incluindo vencedores) por gênero e
+por faixa de notas, mas esses sinais ainda precisam ser avaliados na parte
+guardada antes de orientar uma decisão de gestão.
 
 A equipe parte de 625 filmes na trusted: 530 anteriores ao corte temporal de
 2023 e 95 na parte guardada. A exploração da Etapa 2 usa apenas os anteriores
@@ -114,13 +114,12 @@ display(resumo_base)
 
 ### A variação por gênero é um sinal descritivo, não uma decisão
 
-Na exploração, a métrica `teve_oscar` marca filmes indicados ou vencedores; o
-nome será ajustado para `teve_oscar_indicacao` antes da consolidação da Gold.
-Para evitar ambiguidade nesta versão, o gráfico chama os casos de
-**indicados ou vencedores**. A taxa é calculada entre os registros com
-informação do OMDb. Cada ocorrência é um par filme-gênero: um filme com mais
-de um gênero aparece em mais de uma categoria, e os valores entre gêneros não
-devem ser somados como se fossem filmes distintos.
+`teve_oscar_indicacao` marca filmes que receberam indicação ao Oscar,
+incluindo vencedores; `teve_oscar_vitoria` identifica separadamente quem
+venceu. A taxa é calculada entre os registros com informação do OMDb. Cada
+ocorrência é um par filme-gênero: um filme com mais de um gênero aparece em
+mais de uma categoria, e os valores entre gêneros não devem ser somados como
+se fossem filmes distintos.
 
 ```{python}
 generos = con.sql(
@@ -128,7 +127,7 @@ generos = con.sql(
     WITH filme_genero AS (
         SELECT
             UNNEST(string_split(generos, ';')) AS genero,
-            CAST(teve_oscar AS INTEGER) AS indicado_ou_vencedor
+            CAST(teve_oscar_indicacao AS INTEGER) AS indicado_ou_vencedor
         FROM exploracao_omdb
         WHERE generos IS NOT NULL
     )
@@ -161,7 +160,7 @@ barras = ax.barh(
     color=cores,
 )
 ax.set_xlim(0, 100)
-ax.set_xlabel("Pares filme-gênero com indicação ou vitória (%)")
+ax.set_xlabel("Pares filme-gênero com indicação ao Oscar, incluindo vencedores (%)")
 ax.set_ylabel("")
 ax.set_title("Taxa exploratória nos seis gêneros de maior volume")
 ax.grid(axis="x", alpha=0.2)
@@ -211,32 +210,32 @@ extremos_notas = con.sql(
     SELECT
         'Metascore abaixo de 40' AS grupo,
         COUNT(*) AS filmes,
-        SUM(CAST(teve_oscar AS INTEGER)) AS indicados_ou_vencedores,
-        100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*) AS taxa_pct
+        SUM(CAST(teve_oscar_indicacao AS INTEGER)) AS indicados_ou_vencedores,
+        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*) AS taxa_pct
     FROM exploracao_omdb
     WHERE metascore < 40
     UNION ALL
     SELECT
         'Metascore 80 ou mais',
         COUNT(*),
-        SUM(CAST(teve_oscar AS INTEGER)),
-        100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*)
+        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
+        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
     FROM exploracao_omdb
     WHERE metascore >= 80
     UNION ALL
     SELECT
         'IMDb abaixo de 6',
         COUNT(*),
-        SUM(CAST(teve_oscar AS INTEGER)),
-        100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*)
+        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
+        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
     FROM exploracao_omdb
     WHERE nota_imdb < 6
     UNION ALL
     SELECT
         'IMDb 8 ou mais',
         COUNT(*),
-        SUM(CAST(teve_oscar AS INTEGER)),
-        100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*)
+        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
+        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
     FROM exploracao_omdb
     WHERE nota_imdb >= 8
     """
@@ -296,8 +295,8 @@ display(origens)
   do cálculo em `src/analise.py`.
 - A origem da coleta não pode ser comparada nesta trusted porque só há
   `legado_popularidade`.
-- A coluna atual `teve_oscar` inclui indicados e vencedores; a renomeação para
-  `teve_oscar_indicacao` precisa ocorrer antes da versão final.
+- `teve_oscar_indicacao` inclui filmes indicados e vencedores; `teve_oscar_vitoria`
+  distingue os vencedores. Os entregáveis futuros devem manter essa distinção.
 - O catálogo e o painel ainda não estão disponíveis para conferir KPIs e
   comparações temporais.
 - Os resultados não autorizam afirmar que gênero, orçamento ou notas causam

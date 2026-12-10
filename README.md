@@ -95,7 +95,7 @@ uv run python src/model.py
 | `data/gold/dim_genero.parquet` | Gênero e grupo de gênero | Uma linha por gênero; 18 linhas nesta execução |
 | `data/gold/ponte_filme_genero.parquet` | Relação muitos-para-muitos entre filmes e gêneros | Um par por filme-gênero; 1.835 linhas nesta execução |
 | `data/gold/fato_filme.parquet` | Medidas e chaves da unidade principal | Uma linha por `tmdb_id`; 625 linhas nesta execução |
-| `data/gold/fato_oscar_genero_decada.parquet` | Oscar por gênero e década | Uma linha por `decada, genero_sk`; 51 linhas nesta execução |
+| `data/gold/fato_oscar_genero_decada.parquet` | Indicação ao Oscar (incluindo vencedores) por gênero e década | Uma linha por `decada, genero_sk`; 51 linhas nesta execução |
 
 As quantidades podem variar se a trusted for recolhida ou tratada novamente.
 Os valores acima correspondem à trusted validada nesta entrega.

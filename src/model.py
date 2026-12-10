@@ -12,8 +12,8 @@ O desenho (resumo, o texto completo está no relatório):
     Dimensões: dim_data, dim_origem, dim_perfil, dim_genero.
     Ponte: ponte_filme_genero (um filme tem vários gêneros).
     Fato agregada: fato_oscar_genero_decada (uma linha por
-        década e gênero), para a pergunta "qual a proporção de filmes
-        indicados ou vencedores do Oscar por gênero e década?".
+        década e gênero), para a pergunta "qual a proporção de filmes com
+        indicação ao Oscar (incluindo vencedores) por gênero e década?".
 
 Como o script funciona:
     1. Lê data/trusted/filmes.parquet numa base DuckDB em memória.
@@ -116,7 +116,7 @@ MEDIDAS = [
     ("metascore", "metascore", "nao_aditiva"),
     ("n_vitorias", "n_vitorias", "aditiva"),
     ("n_indicacoes", "n_indicacoes", "aditiva"),
-    ("teve_oscar", "CAST(teve_oscar AS INTEGER)", "aditiva"),
+    ("teve_oscar_indicacao", "CAST(teve_oscar_indicacao AS INTEGER)", "aditiva"),
     ("teve_oscar_vitoria", "CAST(teve_oscar_vitoria AS INTEGER)", "aditiva"),
     ("teve_indicacao", "CAST(teve_indicacao AS INTEGER)", "aditiva"),
     ("teve_vitoria", "CAST(teve_vitoria AS INTEGER)", "aditiva"),
@@ -144,7 +144,11 @@ _ORIGEM_AGREGADA = (
 )
 CONFERENCIA_AGREGADA = [
     ("n_filmes (par filme-gênero)", f"SELECT COUNT(*) {_ORIGEM_AGREGADA}", "n_filmes"),
-    ("n_oscar", f"SELECT SUM(f.teve_oscar) {_ORIGEM_AGREGADA}", "n_oscar"),
+    (
+        "n_oscar_indicacao",
+        f"SELECT SUM(f.teve_oscar_indicacao) {_ORIGEM_AGREGADA}",
+        "n_oscar_indicacao",
+    ),
     ("n_oscar_vitoria", f"SELECT SUM(f.teve_oscar_vitoria) {_ORIGEM_AGREGADA}", "n_oscar_vitoria"),
     ("n_com_orcamento", f"SELECT COUNT(f.orcamento) {_ORIGEM_AGREGADA}", "n_com_orcamento"),
     ("soma_orcamento", f"SELECT SUM(f.orcamento) {_ORIGEM_AGREGADA}", "soma_orcamento"),
@@ -299,13 +303,13 @@ def fatos(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def agregada(con: duckdb.DuckDBPyConnection) -> None:
-    # Pergunta: qual a proporção de filmes indicados ou vencedores do Oscar
-    # por gênero e década?
+    # Pergunta: qual a proporção de filmes com indicação ao Oscar (incluindo
+    # vencedores) por gênero e década?
     # Granularidade: uma linha por década e gênero. Um filme com três
     # gêneros entra em três linhas, então n_filmes NÃO soma o total de
     # filmes quando se juntam gêneros.
     # Filtro que fica: só filmes com registro no OMDB (sem registro, a
-    # ausência de Oscar não quer dizer nada).
+    # ausência de indicação ao Oscar não quer dizer nada).
     # Chave que se perde: o tmdb_id (da linha agregada não se volta ao filme).
     con.execute(
         """
@@ -313,7 +317,7 @@ def agregada(con: duckdb.DuckDBPyConnection) -> None:
         SELECT d.decada,
                p.genero_sk,
                COUNT(*) AS n_filmes,
-               SUM(f.teve_oscar) AS n_oscar,
+               SUM(f.teve_oscar_indicacao) AS n_oscar_indicacao,
                SUM(f.teve_oscar_vitoria) AS n_oscar_vitoria,
                COUNT(f.orcamento) AS n_com_orcamento,
                SUM(f.orcamento) AS soma_orcamento,
