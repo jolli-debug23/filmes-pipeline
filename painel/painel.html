@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel Executivo — Indicação ao Oscar (TMDB + OMDB)</title>
+  <script src="visoes.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --accent: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --pos: #15803d;
+      --neg: #b91c1c;
+      --neutral: #475569;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    header {
+      background: #0f172a;
+      color: #fff;
+      padding: 1.25rem 2rem;
+    }
+    header h1 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+    header p { margin: 0.25rem 0 0; color: #94a3b8; font-size: 0.875rem; }
+    main { max-width: 1180px; margin: 0 auto; padding: 1.5rem 2rem 3rem; }
+    h2.secao {
+      font-size: 0.95rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 0 0 0.75rem;
+    }
+    .grid-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.1rem;
+    }
+    .card.kpi {
+      border-left: 4px solid var(--accent);
+      background: var(--accent-soft);
+    }
+    .card .titulo { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+    .card .valor { font-size: 1.65rem; font-weight: 700; margin: 0.35rem 0; }
+    .card .delta { font-size: 0.85rem; font-weight: 600; }
+    .delta.positivo { color: var(--pos); }
+    .delta.negativo { color: var(--neg); }
+    .delta.neutro { color: var(--neutral); }
+    .card .ref { font-size: 0.76rem; color: var(--muted); margin-top: 0.35rem; }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+    .tab-btn {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.55rem 0.9rem;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--text);
+    }
+    .tab-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .painel-aba {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+    }
+    .painel-aba h3 { margin: 0 0 0.25rem; font-size: 1.15rem; color: var(--accent); }
+    .painel-aba p.sub { margin: 0 0 1.25rem; color: var(--muted); font-size: 0.9rem; }
+    .duas-colunas {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 1.5rem;
+    }
+    .barra-row { margin-bottom: 0.65rem; }
+    .barra-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      margin-bottom: 0.2rem;
+    }
+    .barra-track {
+      background: #e2e8f0;
+      height: 12px;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .barra-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 6px;
+    }
+    .barra-fill.alt { background: #64748b; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+    th, td {
+      padding: 0.55rem 0.65rem;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    th { background: #f1f5f9; font-weight: 600; }
+    footer {
+      margin-top: 2rem;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="titulo-projeto">Painel Executivo</h1>
+    <p id="subtitulo-rodape"></p>
+  </header>
+
+  <main>
+    <h2 class="secao">Visão Geral — Comparação 2022 vs. 2021 (Métricas do Catálogo)</h2>
+    <div class="grid-cards" id="cards-container"></div>
+
+    <h2 class="secao">Achados Principais</h2>
+    <div class="tabs">
+      <button class="tab-btn active" data-aba="coleta">1. Viés de Coleta</button>
+      <button class="tab-btn" data-aba="notas">2. Crítica e Público</button>
+      <button class="tab-btn" data-aba="genero">3. Gênero</button>
+      <button class="tab-btn" data-aba="orcamento">4. Orçamento e Franquia</button>
+    </div>
+
+    <div class="painel-aba" id="aba-conteudo"></div>
+    <footer id="rodape"></footer>
+  </main>
+
+  <script>
+    const D = window.DADOS_PAINEL;
+    document.getElementById("titulo-projeto").textContent = D.projeto;
+    document.getElementById("subtitulo-rodape").textContent = D.nota_rodape;
+    document.getElementById("rodape").textContent = D.nota_rodape;
+
+    // Renderizar cards da Visão Geral
+    const cardsEl = document.getElementById("cards-container");
+    D.visao_geral.cards.forEach(c => {
+      const div = document.createElement("div");
+      div.className = "card" + (c.kpi ? " kpi" : "");
+      div.innerHTML = `
+        <div class="titulo">${c.titulo}</div>
+        <div class="valor">${c.valor}</div>
+        <div class="delta ${c.comparacao.direcao}">${c.comparacao.texto} vs. ${D.visao_geral.periodo_anterior}</div>
+        <div class="ref">${c.referencia}</div>
+      `;
+      cardsEl.appendChild(div);
+    });
+
+    function barraHTML(label, pct, maxPct = 80, alt = false) {
+      const w = Math.min(100, (pct / maxPct) * 100);
+      return `
+        <div class="barra-row">
+          <div class="barra-label"><span>${label}</span><strong>${pct.toFixed(1).replace(".", ",")}%</strong></div>
+          <div class="barra-track"><div class="barra-fill ${alt ? "alt" : ""}" style="width:${w}%"></div></div>
+        </div>
+      `;
+    }
+
+    function renderAba(chave) {
+      const el = document.getElementById("aba-conteudo");
+      const aba = D.abas[chave];
+      let corpo = "";
+
+      if (chave === "coleta") {
+        const barras = aba.geral.map((g, i) =>
+          barraHTML(`${g.origem} (n=${g.n}, indicados=${g.indicados})`, g.taxa_pct, 50, i > 0)
+        ).join("");
+        const linhas = aba.por_decada.map(r =>
+          `<tr><td>${r.decada}</td><td>${r.origem}</td><td>${r.n}</td><td><strong>${r.taxa_pct.toFixed(1).replace(".", ",")}%</strong></td></tr>`
+        ).join("");
+        corpo = `
+          <div class="duas-colunas">
+            <div><h4>Taxa consolidada por origem</h4>${barras}</div>
+            <div><h4>Evolução por década</h4>
+              <table><thead><tr><th>Década</th><th>Origem</th><th>Filmes</th><th>Taxa Oscar</th></tr></thead><tbody>${linhas}</tbody></table>
+            </div>
+          </div>`;
+      } else if (chave === "notas") {
+        const bMeta = aba.metascore.map(r => barraHTML(`${r.faixa} (n=${r.n})`, r.taxa_pct, 80)).join("");
+        const bImdb = aba.imdb.map(r => barraHTML(`${r.faixa} (n=${r.n})`, r.taxa_pct, 80, true)).join("");
+        corpo = `
+          <div class="duas-colunas">
+            <div><h4>Metascore (Crítica)</h4>${bMeta}</div>
+            <div><h4>Nota IMDb (Público)</h4>${bImdb}</div>
+          </div>`;
+      } else if (chave === "genero") {
+        const bGrupos = aba.por_grupo.map(r =>
+          barraHTML(`${r.grupo} (IMDb médio: ${r.imdb_medio.toFixed(2).replace(".", ",")})`, r.taxa_pct, 35)
+        ).join("");
+        const linhas = aba.comparacao_coleta.map(r =>
+          `<tr><td>${r.genero}</td><td>${r.origem}</td><td>${r.n}</td><td><strong>${r.taxa_pct.toFixed(1).replace(".", ",")}%</strong></td></tr>`
+        ).join("");
+        corpo = `
+          <div class="duas-colunas">
+            <div><h4>Por grupo de gênero (Fato Agregada)</h4>${bGrupos}</div>
+            <div><h4>Controle por origem da coleta</h4>
+              <table><thead><tr><th>Gênero</th><th>Origem</th><th>Filmes</th><th>Taxa Oscar</th></tr></thead><tbody>${linhas}</tbody></table>
+            </div>
+          </div>`;
+      } else if (chave === "orcamento") {
+        const linhas = aba.faixas.map(r =>
+          `<tr><td>${r.faixa}</td><td>${r.franquia}</td><td>${r.n}</td><td>${r.indicados}</td><td><strong>${r.taxa_pct.toFixed(1).replace(".", ",")}%</strong></td></tr>`
+        ).join("");
+        corpo = `
+          <table>
+            <thead><tr><th>Faixa de Orçamento</th><th>Tipo</th><th>Filmes</th><th>Indicados</th><th>Taxa Oscar</th></tr></thead>
+            <tbody>${linhas}</tbody>
+          </table>`;
+      }
+
+      el.innerHTML = `<h3>${aba.titulo_aba}</h3><p class="sub">${aba.subtitulo}</p>${corpo}`;
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderAba(btn.dataset.aba);
+      });
+    });
+
+    renderAba("coleta");
+  </script>
+</body>
+</html>

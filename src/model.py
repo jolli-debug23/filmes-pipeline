@@ -14,6 +14,9 @@ O desenho (resumo, o texto completo está no relatório):
     Fato agregada: fato_oscar_genero_decada (uma linha por
         década e gênero), para a pergunta "qual a proporção de filmes com
         indicação ao Oscar (incluindo vencedores) por gênero e década?".
+        Importante: o orçamento de um filme entra uma vez para cada gênero
+        dele; dentro de uma linha a soma está certa, mas somar entre
+        gêneros conta o mesmo filme várias vezes.
 
 Como o script funciona:
     1. Lê data/trusted/filmes.parquet numa base DuckDB em memória.
@@ -136,11 +139,15 @@ for _nome, _expr, _classe in MEDIDAS:
     )
 
 # A fato agregada confere contra a fato de onde vem: a mesma conta, sem
-# o GROUP BY. O filtro é o mesmo da agregada (só filmes com registro no
-# OMDB), e a junção com a ponte repete o filme em cada gênero dele.
+# o GROUP BY. Os filtros são os mesmos da agregada (só filmes com registro
+# no OMDB e fora da parte guardada), e a junção com a ponte repete o filme
+# em cada gênero dele.
 _ORIGEM_AGREGADA = (
-    "FROM fato_filme f JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id "
-    "WHERE COALESCE(f.tem_dado_omdb, 0) = 1"
+    "FROM fato_filme f "
+    "JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id "
+    "JOIN dim_data d ON d.data = f.data_lancamento "
+    "WHERE COALESCE(f.tem_dado_omdb, 0) = 1 "
+    "AND NOT d.parte_guardada"
 )
 CONFERENCIA_AGREGADA = [
     ("n_filmes (par filme-gênero)", f"SELECT COUNT(*) {_ORIGEM_AGREGADA}", "n_filmes"),
@@ -306,10 +313,11 @@ def agregada(con: duckdb.DuckDBPyConnection) -> None:
     # Pergunta: qual a proporção de filmes com indicação ao Oscar (incluindo
     # vencedores) por gênero e década?
     # Granularidade: uma linha por década e gênero. Um filme com três
-    # gêneros entra em três linhas, então n_filmes NÃO soma o total de
-    # filmes quando se juntam gêneros.
-    # Filtro que fica: só filmes com registro no OMDB (sem registro, a
-    # ausência de indicação ao Oscar não quer dizer nada).
+    # gêneros entra em três linhas, então n_filmes (e soma_orcamento) NÃO
+    # somam o total de filmes quando se juntam gêneros.
+    # Filtros que ficam: só filmes com registro no OMDB (sem registro, a
+    # ausência de indicação ao Oscar não quer dizer nada) e fora da parte
+    # guardada (para alinhar com o catálogo de métricas da exploração).
     # Chave que se perde: o tmdb_id (da linha agregada não se volta ao filme).
     con.execute(
         """
@@ -327,8 +335,9 @@ def agregada(con: duckdb.DuckDBPyConnection) -> None:
                ROUND(SUM(f.metascore), 2) AS soma_metascore
         FROM fato_filme f
         JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id
-        LEFT JOIN dim_data d ON d.data = f.data_lancamento
+        JOIN dim_data d ON d.data = f.data_lancamento
         WHERE COALESCE(f.tem_dado_omdb, 0) = 1
+          AND NOT d.parte_guardada
         GROUP BY d.decada, p.genero_sk
         """
     )
