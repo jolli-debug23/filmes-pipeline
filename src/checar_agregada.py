@@ -13,7 +13,7 @@ G = Path("data/gold")
 p = lambda n: f"'{(G / (n + '.parquet')).as_posix()}'"
 con = duckdb.connect()
 
-COLUNAS = ["n_filmes", "n_oscar", "n_oscar_vitoria", "n_com_orcamento", "soma_orcamento",
+COLUNAS = ["n_filmes", "n_oscar_indicacao", "n_oscar_vitoria", "n_com_orcamento", "soma_orcamento",
            "n_com_nota_imdb", "soma_nota_imdb", "n_com_metascore", "soma_metascore"]
 
 HIPOTESES = {
@@ -27,7 +27,7 @@ HIPOTESES = {
 def atomico(filtro):
     return con.sql(f"""
         SELECT d.decada, b.genero_sk, COUNT(*) AS n_filmes,
-               COALESCE(SUM(f.teve_oscar), 0)         AS n_oscar,
+               COALESCE(SUM(f.teve_oscar_indicacao), 0)         AS n_oscar_indicacao,
                COALESCE(SUM(f.teve_oscar_vitoria), 0) AS n_oscar_vitoria,
                COUNT(f.orcamento) AS n_com_orcamento, COALESCE(SUM(f.orcamento), 0) AS soma_orcamento,
                COUNT(f.nota_imdb) AS n_com_nota_imdb, COALESCE(SUM(f.nota_imdb), 0) AS soma_nota_imdb,
@@ -48,7 +48,7 @@ for nome, filtro in HIPOTESES.items():
     m = at.merge(agreg, on=["decada", "genero_sk"], how="outer", suffixes=("_at", "_ag")).fillna(0)
     dif = {c: float((m[c + "_at"] - m[c + "_ag"]).abs().max()) for c in COLUNAS}
     pior = max(dif.values())
-    print(f"{nome}\n   maior diferença: {pior:.2f}  (n_filmes: {dif['n_filmes']:.0f}, n_oscar: {dif['n_oscar']:.0f})")
+    print(f"{nome}\n   maior diferença: {pior:.2f}  (n_filmes: {dif['n_filmes']:.0f}, n_oscar_indicacao: {dif['n_oscar_indicacao']:.0f})")
     if pior > 0.01:
         por_decada = (m.assign(d=(m.n_filmes_at - m.n_filmes_ag).abs()).groupby("decada").d.sum())
         print("   diverge em:", {int(k): int(v) for k, v in por_decada[por_decada > 0].items()})

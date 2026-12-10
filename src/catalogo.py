@@ -30,7 +30,7 @@ SELECT f.tmdb_id, d.ano, d.decada,
        p.tem_franquia, p.origem_coleta, p.status,
        o.pais_producao, o.idioma_original,
        f.orcamento, f.receita, f.nota_imdb, f.metascore,
-       f.teve_oscar, f.teve_oscar_vitoria, f.tem_dado_omdb,
+       f.teve_oscar_indicacao, f.teve_oscar_vitoria, f.tem_dado_omdb,
        -- faixa de orçamento: quartis entre os filmes COM orçamento (sem parte guardada)
        CASE WHEN f.orcamento IS NULL THEN NULL
             ELSE 'Q' || CAST(NTILE(4) OVER (PARTITION BY (f.orcamento IS NULL)
@@ -77,7 +77,7 @@ JOIN {T['dim_genero']} g USING (genero_sk)
 # ---------------------------------------------------------------------------
 _DIM_FILME = ["ano", "decada", "tem_franquia", "origem_coleta", "status",
               "pais_producao", "idioma_original", "faixa_orcamento",
-              "faixa_metascore", "faixa_imdb", "teve_oscar", "tem_dado_omdb"]
+              "faixa_metascore", "faixa_imdb", "teve_oscar_indicacao", "tem_dado_omdb"]
 
 CATALOGO = {
     "fatos": {
@@ -94,9 +94,9 @@ CATALOGO = {
         # como saber se o filme teve Oscar). É o "filtro da definição".
         "n_base_oscar": {"fato": "filmes", "formula": "COUNT(*)",
                          "filtro": "tem_dado_omdb = 1", "kpi": False},
-        "n_oscar": {"fato": "filmes", "formula": "SUM(teve_oscar)",
+        "n_oscar_indicacao": {"fato": "filmes", "formula": "SUM(teve_oscar_indicacao)",
                     "filtro": "tem_dado_omdb = 1", "kpi": False},
-        "taxa_oscar": {"fato": "filmes", "formula": "SUM(teve_oscar) / COUNT(*)",
+        "taxa_oscar_indicacao": {"fato": "filmes", "formula": "SUM(teve_oscar_indicacao) / COUNT(*)",
                        "filtro": "tem_dado_omdb = 1", "kpi": True},
         "orcamento_mediano": {"fato": "filmes", "formula": "MEDIAN(orcamento)",
                               "filtro": "orcamento IS NOT NULL", "kpi": False},
@@ -105,12 +105,12 @@ CATALOGO = {
         # ---- fato filme_genero (nomes próprios: a granularidade é outra) --
         "n_base_oscar_genero": {"fato": "filme_genero", "formula": "COUNT(*)",
                                 "filtro": "tem_dado_omdb = 1", "kpi": False},
-        "taxa_oscar_genero": {"fato": "filme_genero",
-                              "formula": "SUM(teve_oscar) / COUNT(*)",
+        "taxa_oscar_indicacao_genero": {"fato": "filme_genero",
+                              "formula": "SUM(teve_oscar_indicacao) / COUNT(*)",
                               "filtro": "tem_dado_omdb = 1", "kpi": False},
         # ---- fato agregada: razão das somas, nunca média das taxas ---------
-        "taxa_oscar_agregada": {"fato": "oscar_genero_decada",
-                                "formula": "SUM(n_oscar) / SUM(n_filmes)", "kpi": False},
+        "taxa_oscar_indicacao_agregada": {"fato": "oscar_genero_decada",
+                                "formula": "SUM(n_oscar_indicacao) / SUM(n_filmes)", "kpi": False},
         "nota_imdb_media_agregada": {"fato": "oscar_genero_decada",
                                      "formula": "SUM(soma_nota_imdb) / SUM(n_com_nota_imdb)",
                                      "kpi": False},
@@ -164,21 +164,21 @@ def conferir(verbose=True):
         "a view filmes perdeu ou repetiu filmes (data_lancamento sem linha em "
         "dim_data? perfil_sk/origem_sk órfão?)")
 
-    # 2) n_oscar e denominador batem com a fato lida direto
-    n_dir, base_dir = con.sql(f"""SELECT SUM(f.teve_oscar), COUNT(*) FROM {T['fato_filme']} f
+    # 2) n_oscar_indicacao e denominador batem com a fato lida direto
+    n_dir, base_dir = con.sql(f"""SELECT SUM(f.teve_oscar_indicacao), COUNT(*) FROM {T['fato_filme']} f
         JOIN {T['dim_data']} d ON f.data_lancamento = d.data
         WHERE NOT d.parte_guardada AND f.tem_dado_omdb = 1""").fetchall()[0]
-    log(f"[2] n_oscar catálogo={consulta('n_oscar')}  direto={n_dir} | base {consulta('n_base_oscar')} / {base_dir}")
-    assert consulta("n_oscar") == n_dir and consulta("n_base_oscar") == base_dir
+    log(f"[2] n_oscar_indicacao catálogo={consulta('n_oscar_indicacao')}  direto={n_dir} | base {consulta('n_base_oscar')} / {base_dir}")
+    assert consulta("n_oscar_indicacao") == n_dir and consulta("n_base_oscar") == base_dir
 
-    # 3) a razão se confere pelas partes: taxa × base refaz n_oscar
-    taxa = consulta("taxa_oscar")
-    log(f"[3] taxa_oscar={taxa:.4f}  taxa×base={taxa * base_dir:.2f}  n_oscar={n_dir}")
+    # 3) a razão se confere pelas partes: taxa × base refaz n_oscar_indicacao
+    taxa = consulta("taxa_oscar_indicacao")
+    log(f"[3] taxa_oscar_indicacao={taxa:.4f}  taxa×base={taxa * base_dir:.2f}  n_oscar_indicacao={n_dir}")
     assert abs(taxa * base_dir - n_dir) < 1e-6
 
     # 4) a taxa por grupos refaz a taxa geral (razão das somas, não média das taxas)
-    por_origem = consulta(["n_oscar", "n_base_oscar"], ["origem_coleta"])
-    refeita = por_origem.n_oscar.sum() / por_origem.n_base_oscar.sum()
+    por_origem = consulta(["n_oscar_indicacao", "n_base_oscar"], ["origem_coleta"])
+    refeita = por_origem.n_oscar_indicacao.sum() / por_origem.n_base_oscar.sum()
     log(f"[4] taxa refeita pelas origens={refeita:.4f}")
     assert abs(refeita - taxa) < 1e-9
 
@@ -194,7 +194,7 @@ def conferir(verbose=True):
     #    (assim n_filmes da agregada = n_base_oscar_genero).
     atomico = con.sql("""
         SELECT decada, genero_sk, COUNT(*) AS n_filmes,
-               COALESCE(SUM(teve_oscar), 0)          AS n_oscar,
+               COALESCE(SUM(teve_oscar_indicacao), 0)          AS n_oscar_indicacao,
                COALESCE(SUM(teve_oscar_vitoria), 0)  AS n_oscar_vitoria,
                COUNT(orcamento)  AS n_com_orcamento,  COALESCE(SUM(orcamento), 0)  AS soma_orcamento,
                COUNT(nota_imdb)  AS n_com_nota_imdb,  COALESCE(SUM(nota_imdb), 0)  AS soma_nota_imdb,

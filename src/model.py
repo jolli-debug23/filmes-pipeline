@@ -116,7 +116,7 @@ MEDIDAS = [
     ("metascore", "metascore", "nao_aditiva"),
     ("n_vitorias", "n_vitorias", "aditiva"),
     ("n_indicacoes", "n_indicacoes", "aditiva"),
-    ("teve_oscar", "CAST(teve_oscar AS INTEGER)", "aditiva"),
+    ("teve_oscar_indicacao", "CAST(teve_oscar_indicacao AS INTEGER)", "aditiva"),
     ("teve_oscar_vitoria", "CAST(teve_oscar_vitoria AS INTEGER)", "aditiva"),
     ("teve_indicacao", "CAST(teve_indicacao AS INTEGER)", "aditiva"),
     ("teve_vitoria", "CAST(teve_vitoria AS INTEGER)", "aditiva"),
@@ -151,7 +151,7 @@ _ORIGEM_AGREGADA = (
 )
 CONFERENCIA_AGREGADA = [
     ("n_filmes (par filme-gênero)", f"SELECT COUNT(*) {_ORIGEM_AGREGADA}", "n_filmes"),
-    ("n_oscar", f"SELECT SUM(f.teve_oscar) {_ORIGEM_AGREGADA}", "n_oscar"),
+    ("n_oscar_indicacao", f"SELECT SUM(f.teve_oscar_indicacao) {_ORIGEM_AGREGADA}", "n_oscar_indicacao"),
     ("n_oscar_vitoria", f"SELECT SUM(f.teve_oscar_vitoria) {_ORIGEM_AGREGADA}", "n_oscar_vitoria"),
     ("n_com_orcamento", f"SELECT COUNT(f.orcamento) {_ORIGEM_AGREGADA}", "n_com_orcamento"),
     ("soma_orcamento", f"SELECT SUM(f.orcamento) {_ORIGEM_AGREGADA}", "soma_orcamento"),
@@ -321,7 +321,7 @@ def agregada(con: duckdb.DuckDBPyConnection) -> None:
         SELECT d.decada,
                p.genero_sk,
                COUNT(*) AS n_filmes,
-               SUM(f.teve_oscar) AS n_oscar,
+               SUM(f.teve_oscar_indicacao) AS n_oscar_indicacao,
                SUM(f.teve_oscar_vitoria) AS n_oscar_vitoria,
                COUNT(f.orcamento) AS n_com_orcamento,
                SUM(f.orcamento) AS soma_orcamento,

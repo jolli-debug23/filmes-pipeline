@@ -24,7 +24,7 @@ total`. Quando o filme não tem nada, o texto é `N/A`. Ao medir o texto de uma
 coleta anterior, 908 dos 909 filmes com texto tinham alguma indicação ou
 vitória. Ou seja, "ter algum prêmio" quase não separa um filme do outro. A
 equipe decidiu usar o **Oscar** (indicado ou vencedor) como medida principal,
-na coluna `teve_oscar`, e deixar as contagens `n_vitorias` e `n_indicacoes`
+na coluna `teve_oscar_indicacao`, e deixar as contagens `n_vitorias` e `n_indicacoes`
 como apoio. As colunas gerais (`teve_reconhecimento` e parentes) continuam na
 trusted como controle. Um filme sem registro no OMDB (`tem_dado_omdb` falso)
 não entra nas contas de Oscar, porque nele a ausência de texto não quer dizer
@@ -96,9 +96,9 @@ Escritas antes de qualquer consulta.
 
 | # | Pergunta | Colunas | Expectativa |
 |---|---|---|---|
-| P1 | A proporção de filmes com Oscar muda de um gênero para outro? | `generos`, `teve_oscar`, `data_lancamento` | Drama e História têm a maior proporção, porque a premiação favorece dramas e filmes de época. Terror e Comédia têm a menor. Esperamos que isso valha em todas as décadas. |
-| P2 | Filmes de orçamento maior têm mais Oscar? | `orcamento`, `teve_oscar`, `tem_franquia` | A proporção sobe do orçamento mais baixo para os intermediários e não continua subindo no mais alto. Nos orçamentos altos, os filmes de franquia têm proporção menor que os fora de franquia. |
-| P3 | A nota da crítica (`metascore`) separa o Oscar melhor que a nota do público (`nota_imdb`)? | `metascore`, `nota_imdb`, `n_votos_tmdb`, `teve_oscar` | Sim. Quem premia é a crítica e a academia, então a diferença entre a faixa alta e a baixa do Metascore deve ser maior que a do IMDb. Com poucos votos a nota do público oscila mais, e a diferença deve ser ainda menor. |
+| P1 | A proporção de filmes com Oscar muda de um gênero para outro? | `generos`, `teve_oscar_indicacao`, `data_lancamento` | Drama e História têm a maior proporção, porque a premiação favorece dramas e filmes de época. Terror e Comédia têm a menor. Esperamos que isso valha em todas as décadas. |
+| P2 | Filmes de orçamento maior têm mais Oscar? | `orcamento`, `teve_oscar_indicacao`, `tem_franquia` | A proporção sobe do orçamento mais baixo para os intermediários e não continua subindo no mais alto. Nos orçamentos altos, os filmes de franquia têm proporção menor que os fora de franquia. |
+| P3 | A nota da crítica (`metascore`) separa o Oscar melhor que a nota do público (`nota_imdb`)? | `metascore`, `nota_imdb`, `n_votos_tmdb`, `teve_oscar_indicacao` | Sim. Quem premia é a crítica e a academia, então a diferença entre a faixa alta e a baixa do Metascore deve ser maior que a do IMDb. Com poucos votos a nota do público oscila mais, e a diferença deve ser ainda menor. |
 
 ## 3. A varredura
 
@@ -120,7 +120,7 @@ def contagem(coluna, limite=8):
     ).df()
 
 
-for coluna in ["idioma_original", "pais_producao", "status", "tem_franquia", "teve_oscar", "awards_sem_informacao"]:
+for coluna in ["idioma_original", "pais_producao", "status", "tem_franquia", "teve_oscar_indicacao", "awards_sem_informacao"]:
     display(contagem(coluna))
 ```
 
@@ -147,7 +147,7 @@ con.sql(
 
 ### 3.2 P1: gênero e Oscar
 
-Duas colunas: gênero e `teve_oscar`. Só entram gêneros com pelo menos 20 filmes.
+Duas colunas: gênero e `teve_oscar_indicacao`. Só entram gêneros com pelo menos 20 filmes.
 Atenção: um filme com três gêneros aparece três vezes, então as linhas não
 somam o total de filmes.
 
@@ -158,7 +158,7 @@ generos = con.sql(
     f"""
     WITH g AS (
         SELECT UNNEST(string_split(generos, ';')) AS genero,
-               CAST(teve_oscar AS INTEGER) AS oscar
+               CAST(teve_oscar_indicacao AS INTEGER) AS oscar
         FROM filmes_omdb WHERE generos IS NOT NULL
     )
     SELECT genero, COUNT(*) AS n, SUM(oscar) AS com_oscar,
@@ -179,7 +179,7 @@ por_decada = con.sql(
     WITH g AS (
         SELECT UNNEST(string_split(generos, ';')) AS genero,
                (year(TRY_CAST(data_lancamento AS DATE)) // 10) * 10 AS decada,
-               CAST(teve_oscar AS INTEGER) AS oscar
+               CAST(teve_oscar_indicacao AS INTEGER) AS oscar
         FROM filmes_omdb WHERE generos IS NOT NULL
     )
     SELECT genero, decada, COUNT(*) AS n, ROUND(100.0 * SUM(oscar) / COUNT(*), 1) AS pct_oscar
@@ -210,19 +210,19 @@ display(por_decada.pivot(index="genero", columns="decada", values="n"))
 > Esta exploração trabalha gêneros individuais ligados por uma linha por
 > filme-gênero. No Gold, eles podem ser reduzidos pelo `grupo_genero` para
 > comparar categorias maiores com mais volume. Os percentuais continuam sendo
-> `n_oscar / n_filmes`; um filme com vários gêneros permanece em várias linhas
+> `n_oscar_indicacao / n_filmes`; um filme com vários gêneros permanece em várias linhas
 > e não pode ser contado uma vez ao somar gêneros.
 
 ### 3.3 P2: orçamento e Oscar
 
 Duas colunas: orçamento (só filmes com orçamento conhecido) em quatro faixas de
-tamanho igual, e `teve_oscar`.
+tamanho igual, e `teve_oscar_indicacao`.
 
 ```{python}
 orcamento = con.sql(
     """
     WITH b AS (
-        SELECT orcamento, tem_franquia, CAST(teve_oscar AS INTEGER) AS oscar,
+        SELECT orcamento, tem_franquia, CAST(teve_oscar_indicacao AS INTEGER) AS oscar,
                NTILE(4) OVER (ORDER BY orcamento) AS quartil
         FROM filmes_omdb WHERE orcamento IS NOT NULL
     )
@@ -240,7 +240,7 @@ Terceira coluna: `tem_franquia`. Tabela cruzada.
 cruzada_orc = con.sql(
     """
     WITH b AS (
-        SELECT tem_franquia, CAST(teve_oscar AS INTEGER) AS oscar,
+        SELECT tem_franquia, CAST(teve_oscar_indicacao AS INTEGER) AS oscar,
                NTILE(4) OVER (ORDER BY orcamento) AS quartil
         FROM filmes_omdb WHERE orcamento IS NOT NULL
     )
@@ -271,7 +271,7 @@ display(cruzada_orc.pivot(index="quartil", columns="tem_franquia", values="n"))
 
 ### 3.4 P3: nota da crítica, nota do público e Oscar
 
-Duas colunas: `metascore` em faixas e `teve_oscar`, depois o mesmo com
+Duas colunas: `metascore` em faixas e `teve_oscar_indicacao`, depois o mesmo com
 `nota_imdb`.
 
 ```{python}
@@ -293,7 +293,7 @@ for rotulo, coluna, expr in [("metascore", "metascore", faixas), ("nota_imdb", "
         con.sql(
             f"""
             SELECT {expr} AS faixa, COUNT(*) AS n,
-                   ROUND(100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+                   ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
             FROM filmes_omdb WHERE {coluna} IS NOT NULL GROUP BY 1 ORDER BY 1
             """
         ).df()
@@ -308,7 +308,7 @@ cruzada_notas = con.sql(
     f"""
     SELECT {faixas} AS faixa_metascore, {faixas_imdb} AS faixa_imdb,
            COUNT(*) AS n,
-           ROUND(100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
     FROM filmes_omdb WHERE metascore IS NOT NULL AND nota_imdb IS NOT NULL
     GROUP BY 1, 2
     """
@@ -324,7 +324,7 @@ votos = con.sql(
                 WHEN n_votos_tmdb < 5000 THEN '2. 1000 a 4999'
                 ELSE '3. 5000 ou mais' END AS faixa_votos,
            {faixas} AS faixa_metascore, COUNT(*) AS n,
-           ROUND(100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
     FROM filmes_omdb WHERE metascore IS NOT NULL
     GROUP BY 1, 2
     """
@@ -354,13 +354,13 @@ votos.pivot(index="faixa_votos", columns="faixa_metascore", values="pct_oscar")
 Não é uma pergunta nova, é uma checagem do dado. Os filmes de coletas
 anteriores foram buscados pelos mais populares. Se eles tiverem mais Oscar que
 os da coleta por mês, a amostra antiga puxava para filmes premiados, e o valor
-de `teve_oscar` na trusted depende de como o filme foi coletado.
+de `teve_oscar_indicacao` na trusted depende de como o filme foi coletado.
 
 ```{python}
 con.sql(
     """
     SELECT origem_coleta, COUNT(*) AS n,
-           ROUND(100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
     FROM filmes_omdb GROUP BY origem_coleta ORDER BY origem_coleta
     """
 ).df()
@@ -371,7 +371,7 @@ origem_decada = con.sql(
     """
     SELECT origem_coleta, (year(TRY_CAST(data_lancamento AS DATE)) // 10) * 10 AS decada,
            COUNT(*) AS n,
-           ROUND(100.0 * SUM(CAST(teve_oscar AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
     FROM filmes_omdb GROUP BY 1, 2
     """
 ).df()

@@ -135,7 +135,7 @@ def parse_awards(raw: str | None) -> dict[str, bool | int | None]:
       filmes com informação. Servem como controle, não como alvo.
     - n_vitorias e n_indicacoes: o número que o OMDB informa
       ("58 wins & 86 nominations total"). Nulo quando não há texto.
-    - teve_oscar_vitoria e teve_oscar: Oscar. Sem texto, o valor é False,
+    - teve_oscar_vitoria e teve_oscar_indicacao: Oscar. Sem texto, o valor é False,
       porque uma indicação ao Oscar sempre aparece no texto do OMDB. É
       suposição declarada e foi conferida com filmes conhecidos.
     """
@@ -149,7 +149,7 @@ def parse_awards(raw: str | None) -> dict[str, bool | int | None]:
             "n_vitorias": None,
             "n_indicacoes": None,
             "teve_oscar_vitoria": False,
-            "teve_oscar": False,
+            "teve_oscar_indicacao": False,
         }
 
     teve_indicacao = bool(AWARD_NOMINATION_PATTERN.search(raw))
@@ -175,7 +175,7 @@ def parse_awards(raw: str | None) -> dict[str, bool | int | None]:
         "n_vitorias": vitorias,
         "n_indicacoes": indicacoes,
         "teve_oscar_vitoria": oscar_vitoria,
-        "teve_oscar": oscar,
+        "teve_oscar_indicacao": oscar,
     }
 
 
@@ -376,7 +376,7 @@ CONTRACT = DataFrameSchema(
         "n_vitorias": Column(float, Check(_num_ok, error="vitorias_negativas"), nullable=True),
         "n_indicacoes": Column(float, Check(_num_ok, error="indicacoes_negativas"), nullable=True),
         "teve_oscar_vitoria": Column(bool, nullable=False),
-        "teve_oscar": Column(bool, nullable=False),
+        "teve_oscar_indicacao": Column(bool, nullable=False),
         "origem_coleta": Column(
             str,
             Check.isin([ORIGEM_NOVA, ORIGEM_LEGADO], error="origem_coleta_desconhecida"),

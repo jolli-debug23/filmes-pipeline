@@ -52,7 +52,7 @@ Todas as dimensões, menos a de data, têm chave substituta (`origem_sk`,
 |---|---|
 | `duracao_min`, `orcamento`, `receita`, `n_votos_tmdb` | Aditiva. A soma entre filmes faz sentido. Orçamento e receita só existem para parte dos filmes (zero do TMDB virou ausente), então a média é soma dividida pela contagem de filmes com valor. |
 | `n_vitorias`, `n_indicacoes` | Aditiva. São contagens de prêmios de cada filme. Nulas quando o OMDB não traz texto de prêmios. |
-| `teve_oscar`, `teve_oscar_vitoria`, `teve_indicacao`, `teve_vitoria`, `teve_reconhecimento`, `awards_sem_informacao`, `tem_dado_omdb` | Aditiva como contagem de 0 e 1. A **proporção** é soma dividida pela contagem de filmes do grupo, nunca média de proporções nem soma de proporções. |
+| `teve_oscar_indicacao`, `teve_oscar_vitoria`, `teve_indicacao`, `teve_vitoria`, `teve_reconhecimento`, `awards_sem_informacao`, `tem_dado_omdb` | Aditiva como contagem de 0 e 1. A **proporção** é soma dividida pela contagem de filmes do grupo, nunca média de proporções nem soma de proporções. |
 | `nota_tmdb`, `nota_imdb`, `metascore` | Não aditiva. Nunca somar notas para responder uma pergunta analítica; a soma só é usada pelo `CONFERENCIA` para conferir integridade. A conta analítica certa é soma dividida pela contagem de filmes com nota válida. |
 | `popularidade_tmdb` | Não aditiva. É um índice de um momento. Só serve para média ou comparação. Sua soma no script existe apenas para conferência de integridade. |
 
@@ -80,9 +80,9 @@ Todas as dimensões, menos a de data, têm chave substituta (`origem_sk`,
 - **Chave da linha atômica que se perde:** o `tmdb_id`. Da linha agregada não se
   volta ao filme.
 - **Medidas guardadas como soma e contagem**, nunca como proporção pronta:
-  `n_filmes`, `n_oscar`, `n_oscar_vitoria`, e para orçamento, nota do IMDb e
+  `n_filmes`, `n_oscar_indicacao`, `n_oscar_vitoria`, e para orçamento, nota do IMDb e
   Metascore a contagem de filmes com valor e a soma. A proporção é feita na
-  consulta: `n_oscar / n_filmes`.
+  consulta: `n_oscar_indicacao / n_filmes`.
 - Conferida contra a `fato_filme`: o `model.py` refaz cada soma sem o
   `GROUP BY`, a partir da fato e da ponte, e compara.
 
