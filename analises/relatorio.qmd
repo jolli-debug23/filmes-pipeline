@@ -258,11 +258,12 @@ referência para totais no grão filme.
 
 ### Zero em orçamento e receita significa informação ausente
 
-No TMDB, zero em orçamento ou receita representa dado não informado, não um
-valor monetário real igual a zero. A transformação converte essas medidas em
-nulo e preserva o motivo em `orcamento_desconhecido` e
-`receita_desconhecida`. Nulos ficam fora de somas e médias; as flags deixam a
-ausência visível.
+No TMDB, `orcamento = 0` e `receita = 0` significam **"não informado"**, não
+um valor monetário real igual a zero. A transformação converte cada zero em
+nulo, para que ele não entre indevidamente em somas ou médias. As flags
+`orcamento_desconhecido` e `receita_desconhecida` indicam, respectivamente,
+qual medida estava ausente: elas preservam o motivo e tornam o nulo rastreável,
+sem substituir o valor nulo por zero.
 
 ### A origem da coleta limita a comparação
 
