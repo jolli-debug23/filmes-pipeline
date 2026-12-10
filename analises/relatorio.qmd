@@ -1,0 +1,378 @@
+---
+title: "Atividade prática da Etapa 3: da Gold ao cliente"
+subtitle: "Introdução à Ciência de Dados"
+author:
+  - name: "João Victor Oliveira Silva"
+    affiliation: "Matrícula: 20231SI0005"
+  - name: "Akilan Henderson Ribeiro Gomes"
+    affiliation: "Matrícula: 20222SI0024"
+date: "2026-12-10"
+lang: pt-BR
+format:
+  pdf:
+    pdf-engine: lualatex
+    documentclass: scrartcl
+    geometry: margin=25mm
+    toc: false
+    colorlinks: true
+execute:
+  echo: false
+---
+
+> **Versão inicial de trabalho — não enviar ainda como relatório final.**
+> Público decisor a confirmar conforme o desafio da aula de Comunicação.
+> A análise da parte guardada, o catálogo e o painel ainda não foram
+> implementados; as observações exploratórias abaixo não são vereditos finais.
+
+**Equipe:** João Victor Oliveira Silva — matrícula 20231SI0005; Akilan
+Henderson Ribeiro Gomes — matrícula 20222SI0024.
+
+**Leitor e decisão que este relatório pretende apoiar:** [CONFIRMAR a função
+do gestor definida no desafio da aula de Comunicação e a decisão que cabe a
+ele].
+
+## Começo — resumo executivo
+
+**Ideia principal.** A exploração encontrou diferenças descritivas na
+proporção de filmes com indicação ao Oscar (incluindo vencedores) por gênero e
+por faixa de notas, mas esses sinais ainda precisam ser avaliados na parte
+guardada antes de orientar uma decisão de gestão.
+
+**Funil desta execução.** O `transform.py` leu 1.252 registros brutos em 23
+arquivos de dados JSON; os 23 arquivos `.meta.json` foram excluídos. A
+deduplicação por `tmdb_id` removeu 143 registros repetidos e deixou 1.109
+filmes. Pelo universo definido (lançamento entre 2000 e 2024 e pelo menos 100
+votos), 625 entraram no recorte: 465 ficaram fora do período e 19 tinham menos
+de 100 votos; nenhum estava sem data. Todos os 625 passaram pela validação
+para a trusted, sem registros na quarentena.
+
+O corte temporal divide a trusted em 530 filmes anteriores a 2023, usados na
+exploração, e 95 na parte guardada. Uma contagem anterior de 1.594 aparece em
+materiais de trabalho que mencionam 46 arquivos, mas seu cálculo ou snapshot
+de origem não está documentado. Na coleção atual, esses 46 arquivos incluem
+23 arquivos de dados e 23 `.meta.json`; o `transform.py` exclui os metadados,
+e 1.594 não é reproduzível como contagem de registros brutos desta execução.
+As comparações continuam descritivas e não permitem afirmar causa e efeito.
+
+```{python}
+import sys
+from pathlib import Path
+
+import duckdb
+import matplotlib.pyplot as plt
+import pandas as pd
+from IPython.display import display
+
+sys.path.insert(0, "src")
+from parametros import DATA_CORTE
+
+trusted_path = Path("data/trusted/filmes.parquet")
+if not trusted_path.exists():
+    raise FileNotFoundError(
+        "Trusted não encontrada. Execute o pipeline documentado antes de renderizar."
+    )
+
+con = duckdb.connect()
+con.execute(
+    f"""
+    CREATE VIEW trusted AS
+    SELECT * FROM read_parquet('{trusted_path.as_posix()}')
+    """
+)
+con.execute(
+    f"""
+    CREATE VIEW exploracao AS
+    SELECT * FROM trusted
+    WHERE NOT COALESCE(
+        TRY_CAST(data_lancamento AS DATE) >= DATE '{DATA_CORTE}',
+        FALSE
+    )
+    """
+)
+con.execute(
+    "CREATE VIEW exploracao_omdb AS "
+    "SELECT * FROM exploracao WHERE tem_dado_omdb"
+)
+
+resumo_base = con.sql(
+    f"""
+    SELECT
+        COUNT(*) AS trusted,
+        COUNT(*) FILTER (
+            WHERE NOT COALESCE(
+                TRY_CAST(data_lancamento AS DATE) >= DATE '{DATA_CORTE}',
+                FALSE
+            )
+        ) AS exploracao,
+        COUNT(*) FILTER (
+            WHERE COALESCE(
+                TRY_CAST(data_lancamento AS DATE) >= DATE '{DATA_CORTE}',
+                FALSE
+            )
+        ) AS parte_guardada,
+        COUNT(*) FILTER (WHERE origem_coleta = 'legado_popularidade')
+            AS legado_popularidade,
+        COUNT(*) FILTER (WHERE origem_coleta = 'universo_por_mes')
+            AS universo_por_mes
+    FROM trusted
+    """
+).df()
+display(resumo_base)
+```
+
+## Meio — sinais que merecem ser testados
+
+### A variação por gênero é um sinal descritivo, não uma decisão
+
+`teve_oscar_indicacao` marca filmes que receberam indicação ao Oscar,
+incluindo vencedores; `teve_oscar_vitoria` identifica separadamente quem
+venceu. A taxa é calculada entre os registros com informação do OMDb. Cada
+ocorrência é um par filme-gênero: um filme com mais de um gênero aparece em
+mais de uma categoria, e os valores entre gêneros não devem ser somados como
+se fossem filmes distintos.
+
+```{python}
+generos = con.sql(
+    """
+    WITH filme_genero AS (
+        SELECT
+            UNNEST(string_split(generos, ';')) AS genero,
+            CAST(teve_oscar_indicacao AS INTEGER) AS indicado_ou_vencedor
+        FROM exploracao_omdb
+        WHERE generos IS NOT NULL
+    )
+    SELECT
+        genero,
+        COUNT(*) AS pares_filme_genero,
+        SUM(indicado_ou_vencedor) AS n_indicados_ou_vencedores,
+        100.0 * SUM(indicado_ou_vencedor) / COUNT(*) AS taxa_pct
+    FROM filme_genero
+    GROUP BY genero
+    HAVING COUNT(*) >= 20
+    ORDER BY pares_filme_genero DESC
+    """
+).df()
+
+top_generos = generos.head(6).sort_values("taxa_pct")
+if top_generos.empty:
+    raise ValueError("Não há gêneros com pelo menos 20 pares filme-gênero.")
+
+indice_destaque = top_generos["taxa_pct"].idxmax()
+cores = [
+    "#B23A48" if indice == indice_destaque else "#9AA3AF"
+    for indice in top_generos.index
+]
+
+fig, ax = plt.subplots(figsize=(8, max(3.2, 0.48 * len(top_generos))))
+barras = ax.barh(
+    top_generos["genero"],
+    top_generos["taxa_pct"],
+    color=cores,
+)
+ax.set_xlim(0, 100)
+ax.set_xlabel("Pares filme-gênero com indicação ao Oscar, incluindo vencedores (%)")
+ax.set_ylabel("")
+ax.set_title("Taxa exploratória nos seis gêneros de maior volume")
+ax.grid(axis="x", alpha=0.2)
+ax.set_axisbelow(True)
+for barra, (_, linha) in zip(barras, top_generos.iterrows()):
+    ax.text(
+        min(barra.get_width() + 1, 91),
+        barra.get_y() + barra.get_height() / 2,
+        f"{barra.get_width():.1f}% (n={int(linha['pares_filme_genero'])})",
+        va="center",
+        fontsize=8,
+    )
+fig.tight_layout()
+display(fig)
+plt.close(fig)
+
+display(
+    top_generos[
+        ["genero", "pares_filme_genero", "n_indicados_ou_vencedores", "taxa_pct"]
+    ].rename(
+        columns={
+            "genero": "Gênero",
+            "pares_filme_genero": "Pares filme-gênero",
+            "n_indicados_ou_vencedores": "Indicados ou vencedores",
+            "taxa_pct": "Taxa (%)",
+        }
+    ).round({"Taxa (%)": 1})
+)
+```
+
+O gráfico de barras começa em zero, compara taxas entre categorias e destaca
+uma categoria com uma única cor de ênfase. As contagens estão nos rótulos
+porque proporções de grupos pequenos pedem cautela. A condição de pelo menos
+20 pares não transforma a exploração em teste inferencial: o resultado
+continua sujeito à validação reservada.
+
+### As faixas de notas também precisam de validação independente
+
+A exploração encontrou taxas distintas entre os extremos de Metascore e de
+nota IMDb. A tabela abaixo é calculada diretamente na trusted anterior ao
+corte e serve apenas para descrever o sinal que motivou a hipótese; não é
+resultado da parte guardada.
+
+```{python}
+extremos_notas = con.sql(
+    """
+    SELECT
+        'Metascore abaixo de 40' AS grupo,
+        COUNT(*) AS filmes,
+        SUM(CAST(teve_oscar_indicacao AS INTEGER)) AS indicados_ou_vencedores,
+        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*) AS taxa_pct
+    FROM exploracao_omdb
+    WHERE metascore < 40
+    UNION ALL
+    SELECT
+        'Metascore 80 ou mais',
+        COUNT(*),
+        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
+        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
+    FROM exploracao_omdb
+    WHERE metascore >= 80
+    UNION ALL
+    SELECT
+        'IMDb abaixo de 6',
+        COUNT(*),
+        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
+        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
+    FROM exploracao_omdb
+    WHERE nota_imdb < 6
+    UNION ALL
+    SELECT
+        'IMDb 8 ou mais',
+        COUNT(*),
+        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
+        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
+    FROM exploracao_omdb
+    WHERE nota_imdb >= 8
+    """
+).df()
+display(extremos_notas.round({"taxa_pct": 1}))
+```
+
+Esses extremos não demonstram que a nota causa uma indicação nem substituem
+um intervalo de confiança. A diferença mínima que mudaria a decisão, o
+intervalo de 95%, o p-valor e o veredito ainda dependem de
+`src/analise.py`, que não está implementado.
+
+### Orçamento por gênero não é um total aditivo
+
+Na `fato_oscar_genero_decada`, a granularidade é década e gênero. Um filme
+multigênero contribui uma vez para cada gênero; portanto, o orçamento aparece
+repetido entre gêneros. Não some os orçamentos dessa fato entre gêneros para
+obter o total de orçamento dos filmes. A fato principal por filme é a
+referência para totais no grão filme.
+
+### Zero em orçamento e receita significa informação ausente
+
+No TMDB, `orcamento = 0` e `receita = 0` significam **"não informado"**, não
+um valor monetário real igual a zero. A transformação converte cada zero em
+nulo, para que ele não entre indevidamente em somas ou médias. As flags
+`orcamento_desconhecido` e `receita_desconhecida` indicam, respectivamente,
+qual medida estava ausente: elas preservam o motivo e tornam o nulo rastreável,
+sem substituir o valor nulo por zero.
+
+### A origem da coleta limita a comparação
+
+Na trusted disponível, a origem da coleta é verificada abaixo. O feedback da
+Etapa 2 informa que todos os filmes são de `legado_popularidade` e que não há
+filmes de `universo_por_mes`, nem na parte guardada. Sem os dois grupos, não
+se pode estimar nem comparar efeito de origem; isso é uma limitação do dado,
+não evidência de que as origens tenham o mesmo resultado.
+
+```{python}
+origens = con.sql(
+    """
+    SELECT origem_coleta, COUNT(*) AS filmes
+    FROM trusted
+    GROUP BY origem_coleta
+    ORDER BY origem_coleta
+    """
+).df()
+display(origens)
+```
+
+## Fim — limites e chamado à ação
+
+### O que este relatório ainda não prova
+
+- As relações da exploração não são causais e ainda não foram avaliadas na
+  parte guardada.
+- O veredito das hipóteses, inclusive a comparação de franquias pela
+  indicação ao Oscar, depende do intervalo de 95% e do critério definido antes
+  do cálculo em `src/analise.py`.
+- A origem da coleta não pode ser comparada nesta trusted porque só há
+  `legado_popularidade`.
+- `teve_oscar_indicacao` inclui filmes indicados e vencedores; `teve_oscar_vitoria`
+  distingue os vencedores. Os entregáveis futuros devem manter essa distinção.
+- O catálogo e o painel ainda não estão disponíveis para conferir KPIs e
+  comparações temporais.
+- Os resultados não autorizam afirmar que gênero, orçamento ou notas causam
+  uma indicação.
+
+### Chamado à ação
+
+Antes de usar estas associações para priorizar decisões, concluir a análise
+na parte guardada, validar cada métrica no catálogo e conferir os números do
+painel contra esse catálogo. Só então decidir se algum padrão é estável o
+suficiente para orientar uma ação. Até lá, trate as tabelas e o gráfico como
+evidência exploratória.
+
+## Anexo — base e rastreabilidade
+
+O recorte do universo da Etapa 2 é de filmes lançados entre 2000 e 2024, com
+pelo menos 100 votos no TMDB. A exploração reserva filmes lançados em ou após
+`DATA_CORTE`, definida em `src/parametros.py`; a execução deste documento usa
+essa mesma constante e lê `data/trusted/filmes.parquet`.
+
+As sete tabelas Gold e as contagens presentes no diretório local são
+apresentadas abaixo como conferência de estrutura. A existência dessas
+tabelas não substitui a validação de cada KPI pelo catálogo.
+
+```{python}
+gold_tables = [
+    "dim_data",
+    "dim_origem",
+    "dim_perfil",
+    "dim_genero",
+    "ponte_filme_genero",
+    "fato_filme",
+    "fato_oscar_genero_decada",
+]
+gold_rows = []
+for table in gold_tables:
+    path = Path("data/gold") / f"{table}.parquet"
+    if not path.exists():
+        raise FileNotFoundError(f"Tabela Gold não encontrada: {path}")
+    rows = con.execute(
+        "SELECT COUNT(*) FROM read_parquet(?)",
+        [path.as_posix()],
+    ).fetchone()[0]
+    gold_rows.append({"Tabela": table, "Linhas": rows})
+display(pd.DataFrame(gold_rows))
+```
+
+## Para o professor
+
+- **O que mudou desde a Etapa 2:** foi criada uma estrutura inicial de
+  relatório para organizar os achados, explicitar as limitações conhecidas e
+  apontar o que ainda precisa ser confirmado. Não foram alterados os scripts
+  de transformação nem de modelagem.
+- **Onde a equipe travou:** `src/analise.py`, `src/catalogo.py` e o painel
+  ainda não foram implementados. O público decisor do desafio de Comunicação
+  também precisa ser confirmado. Por isso, este PDF é uma versão de trabalho,
+  não o relatório final.
+- **Uso de IA:** este rascunho foi preparado com apoio de IA para organizar
+  os requisitos do enunciado, inspecionar os artefatos existentes e estruturar
+  a narrativa. A equipe deve revisar e complementar esta declaração para
+  refletir todo o uso de IA no projeto.
+- **Conferência do painel:** ainda não aplicável; quando o catálogo e o painel
+  estiverem prontos, se a implementação não for `painel.py`, incluir aqui cada
+  número da Visão geral conferido contra o catálogo.
+
+Antes da entrega, confirmar o público e a decisão, incorporar os vereditos da
+parte guardada, validar as métricas contra o catálogo, revisar a narrativa e
+renderizar novamente o PDF final para envio ao Classroom até 21/12 às 23h59.

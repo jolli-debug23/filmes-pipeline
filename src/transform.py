@@ -135,9 +135,11 @@ def parse_awards(raw: str | None) -> dict[str, bool | int | None]:
       filmes com informação. Servem como controle, não como alvo.
     - n_vitorias e n_indicacoes: o número que o OMDB informa
       ("58 wins & 86 nominations total"). Nulo quando não há texto.
-    - teve_oscar_vitoria e teve_oscar_indicacao: Oscar. Sem texto, o valor é False,
-      porque uma indicação ao Oscar sempre aparece no texto do OMDB. É
-      suposição declarada e foi conferida com filmes conhecidos.
+    - teve_oscar_vitoria: venceu o Oscar.
+    - teve_oscar_indicacao: recebeu indicação ao Oscar, tenha vencido ou não.
+      Sem texto, ambos ficam False porque uma indicação ao Oscar sempre
+      aparece no texto do OMDB. É suposição declarada e foi conferida com
+      filmes conhecidos.
     """
     raw = na_if_placeholder(raw)
     if raw is None:
@@ -165,7 +167,7 @@ def parse_awards(raw: str | None) -> dict[str, bool | int | None]:
         indicacoes = int(m.group(1)) if m else 0
 
     oscar_vitoria = bool(OSCAR_WIN_PATTERN.search(raw))
-    oscar = oscar_vitoria or bool(OSCAR_NOMINATION_PATTERN.search(raw))
+    oscar_indicacao = oscar_vitoria or bool(OSCAR_NOMINATION_PATTERN.search(raw))
 
     return {
         "teve_indicacao": teve_indicacao,
@@ -175,7 +177,7 @@ def parse_awards(raw: str | None) -> dict[str, bool | int | None]:
         "n_vitorias": vitorias,
         "n_indicacoes": indicacoes,
         "teve_oscar_vitoria": oscar_vitoria,
-        "teve_oscar_indicacao": oscar,
+        "teve_oscar_indicacao": oscar_indicacao,
     }
 
 

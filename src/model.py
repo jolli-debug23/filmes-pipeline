@@ -12,8 +12,8 @@ O desenho (resumo, o texto completo está no relatório):
     Dimensões: dim_data, dim_origem, dim_perfil, dim_genero.
     Ponte: ponte_filme_genero (um filme tem vários gêneros).
     Fato agregada: fato_oscar_genero_decada (uma linha por
-        década e gênero), para a pergunta "qual a proporção de filmes
-        indicados ou vencedores do Oscar por gênero e década?".
+        década e gênero), para a pergunta "qual a proporção de filmes com
+        indicação ao Oscar (incluindo vencedores) por gênero e década?".
 
 Como o script funciona:
     1. Lê data/trusted/filmes.parquet numa base DuckDB em memória.
@@ -135,23 +135,20 @@ for _nome, _expr, _classe in MEDIDAS:
         )
     )
 
-# O universo da fato agregada fica definido AQUI, num lugar só: a agregada é
-# montada a partir dele e a conferência lê dele, então os dois lados não podem
-# divergir. Duas regras:
-#   1. sem a parte guardada (dim_data.parte_guardada): ela só pode ser aberta na
-#      Etapa 3, no analise.py, para confirmar ou derrubar as hipóteses;
-#   2. só filmes com registro no OMDB (sem registro, a ausência de Oscar não quer
-#      dizer nada).
-# A junção com a ponte repete o filme em cada gênero dele.
+# A fato agregada confere contra a fato de onde vem: a mesma conta, sem
+# o GROUP BY. O filtro é o mesmo da agregada (só filmes com registro no
+# OMDB), e a junção com a ponte repete o filme em cada gênero dele.
 _ORIGEM_AGREGADA = (
-    "FROM fato_filme f "
-    "JOIN dim_data d ON f.data_lancamento = d.data "
-    "JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id "
-    "WHERE NOT d.parte_guardada AND f.tem_dado_omdb = 1"
+    "FROM fato_filme f JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id "
+    "WHERE COALESCE(f.tem_dado_omdb, 0) = 1"
 )
 CONFERENCIA_AGREGADA = [
     ("n_filmes (par filme-gênero)", f"SELECT COUNT(*) {_ORIGEM_AGREGADA}", "n_filmes"),
-    ("n_oscar_indicacao", f"SELECT SUM(f.teve_oscar_indicacao) {_ORIGEM_AGREGADA}", "n_oscar_indicacao"),
+    (
+        "n_oscar_indicacao",
+        f"SELECT SUM(f.teve_oscar_indicacao) {_ORIGEM_AGREGADA}",
+        "n_oscar_indicacao",
+    ),
     ("n_oscar_vitoria", f"SELECT SUM(f.teve_oscar_vitoria) {_ORIGEM_AGREGADA}", "n_oscar_vitoria"),
     ("n_com_orcamento", f"SELECT COUNT(f.orcamento) {_ORIGEM_AGREGADA}", "n_com_orcamento"),
     ("soma_orcamento", f"SELECT SUM(f.orcamento) {_ORIGEM_AGREGADA}", "soma_orcamento"),
@@ -306,17 +303,16 @@ def fatos(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def agregada(con: duckdb.DuckDBPyConnection) -> None:
-    # Pergunta: qual a proporção de filmes indicados ou vencedores do Oscar
-    # por gênero e década?
+    # Pergunta: qual a proporção de filmes com indicação ao Oscar (incluindo
+    # vencedores) por gênero e década?
     # Granularidade: uma linha por década e gênero. Um filme com três
     # gêneros entra em três linhas, então n_filmes NÃO soma o total de
     # filmes quando se juntam gêneros.
-    # Filtros que ficam (os de _ORIGEM_AGREGADA): sem a parte guardada, que só
-    # a Etapa 3 pode abrir, e só filmes com registro no OMDB (sem registro, a
-    # ausência de Oscar não quer dizer nada).
+    # Filtro que fica: só filmes com registro no OMDB (sem registro, a
+    # ausência de indicação ao Oscar não quer dizer nada).
     # Chave que se perde: o tmdb_id (da linha agregada não se volta ao filme).
     con.execute(
-        f"""
+        """
         CREATE TABLE fato_oscar_genero_decada AS
         SELECT d.decada,
                p.genero_sk,
@@ -329,7 +325,10 @@ def agregada(con: duckdb.DuckDBPyConnection) -> None:
                ROUND(SUM(f.nota_imdb), 2) AS soma_nota_imdb,
                COUNT(f.metascore) AS n_com_metascore,
                ROUND(SUM(f.metascore), 2) AS soma_metascore
-        {_ORIGEM_AGREGADA}
+        FROM fato_filme f
+        JOIN ponte_filme_genero p ON p.tmdb_id = f.tmdb_id
+        LEFT JOIN dim_data d ON d.data = f.data_lancamento
+        WHERE COALESCE(f.tem_dado_omdb, 0) = 1
         GROUP BY d.decada, p.genero_sk
         """
     )

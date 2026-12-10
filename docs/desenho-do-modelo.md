@@ -16,9 +16,10 @@ estreia, as notas do público e da crítica e o texto de prêmios.
 coleta.
 
 Uma linha mais grossa, por década e gênero, esconde o filme. A pergunta da
-equipe é "o que distingue um filme com Oscar dos outros", e isso só se responde
-olhando o filme. Por isso a linha por década e gênero existe só como fato
-agregada (item 6), e a fato principal fica no filme.
+equipe é "o que distingue um filme com indicação ao Oscar (incluindo
+vencedores) dos outros", e isso só se responde olhando o filme. Por isso a
+linha por década e gênero existe só como fato agregada (item 6), e a fato
+principal fica no filme.
 
 Uma linha mais fina, por filme e gênero, repetiria o orçamento e a receita do
 filme em cada gênero dele, e a soma do orçamento contaria o mesmo dinheiro duas
@@ -56,6 +57,9 @@ Todas as dimensões, menos a de data, têm chave substituta (`origem_sk`,
 | `nota_tmdb`, `nota_imdb`, `metascore` | Não aditiva. Nunca somar notas para responder uma pergunta analítica; a soma só é usada pelo `CONFERENCIA` para conferir integridade. A conta analítica certa é soma dividida pela contagem de filmes com nota válida. |
 | `popularidade_tmdb` | Não aditiva. É um índice de um momento. Só serve para média ou comparação. Sua soma no script existe apenas para conferência de integridade. |
 
+`teve_oscar_indicacao` é verdadeira para filme indicado ao Oscar, tenha
+vencido ou não; `teve_oscar_vitoria` marca separadamente quem venceu.
+
 ## 5. O que é de outra granularidade
 
 - **Gêneros.** Um filme tem vários, então o gênero é de uma granularidade mais
@@ -70,25 +74,30 @@ Todas as dimensões, menos a de data, têm chave substituta (`origem_sk`,
 
 ## 6. A fato agregada
 
-- **Pergunta:** qual a proporção de filmes indicados ou vencedores do Oscar, por
-  gênero e por década?
+- **Pergunta:** qual a proporção de filmes com indicação ao Oscar (incluindo
+  vencedores), por gênero e por década?
 - **Granularidade:** uma linha por década e gênero (`fato_oscar_genero_decada`).
   Um filme com três gêneros entra em três linhas, então `n_filmes` não soma o
   total de filmes quando se juntam gêneros.
+- **Orçamento por gênero:** o orçamento do filme entra uma vez em cada gênero
+  ao qual ele pertence. Somar orçamentos de gêneros diferentes conta o mesmo
+  filme mais de uma vez e não representa um total geral válido; para o total
+  no grão filme, use a `fato_filme`.
 - **Filtro que fica:** só filmes com registro no OMDB (`tem_dado_omdb`). Sem
-  registro, a ausência de texto de prêmios não quer dizer ausência de Oscar.
+  registro, a ausência de texto de prêmios não quer dizer ausência de indicação.
 - **Chave da linha atômica que se perde:** o `tmdb_id`. Da linha agregada não se
   volta ao filme.
 - **Medidas guardadas como soma e contagem**, nunca como proporção pronta:
-  `n_filmes`, `n_oscar_indicacao`, `n_oscar_vitoria`, e para orçamento, nota do IMDb e
-  Metascore a contagem de filmes com valor e a soma. A proporção é feita na
-  consulta: `n_oscar_indicacao / n_filmes`.
+  `n_filmes`, `n_oscar_indicacao`, `n_oscar_vitoria`, e para orçamento, nota do
+  IMDb e Metascore a contagem de filmes com valor e a soma. A proporção é feita
+  na consulta: `n_oscar_indicacao / n_filmes`.
 - Conferida contra a `fato_filme`: o `model.py` refaz cada soma sem o
   `GROUP BY`, a partir da fato e da ponte, e compara.
 
 ## O que o desenho tem de decisão da equipe a confirmar
 
-1. O Oscar como medida de premiação (as colunas gerais quase não variam).
+1. A indicação ao Oscar como medida de premiação (as colunas gerais quase não
+   variam).
 2. O país de produção como o primeiro país listado.
 3. Os cinco grupos de gênero.
 4. Deixar diretor e elenco fora do gold.

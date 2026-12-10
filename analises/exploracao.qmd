@@ -23,12 +23,12 @@ texto livre no campo `Awards`, como `Won 1 Oscar. 58 wins & 86 nominations
 total`. Quando o filme não tem nada, o texto é `N/A`. Ao medir o texto de uma
 coleta anterior, 908 dos 909 filmes com texto tinham alguma indicação ou
 vitória. Ou seja, "ter algum prêmio" quase não separa um filme do outro. A
-equipe decidiu usar o **Oscar** (indicado ou vencedor) como medida principal,
-na coluna `teve_oscar_indicacao`, e deixar as contagens `n_vitorias` e `n_indicacoes`
-como apoio. As colunas gerais (`teve_reconhecimento` e parentes) continuam na
-trusted como controle. Um filme sem registro no OMDB (`tem_dado_omdb` falso)
-não entra nas contas de Oscar, porque nele a ausência de texto não quer dizer
-nada.
+equipe definiu como medida principal a presença de **indicação ao Oscar**
+(incluindo quem venceu), na coluna `teve_oscar_indicacao`, e deixou as
+contagens `n_vitorias` e `n_indicacoes` como apoio. As colunas gerais
+(`teve_reconhecimento` e parentes) continuam na trusted como controle. Um
+filme sem registro no OMDB (`tem_dado_omdb` falso) não entra nas contas de
+indicação ao Oscar, porque nele a ausência de texto não quer dizer nada.
 
 **O universo.** A trusted só tem filmes lançados entre `DATA_INICIAL` e
 `DATA_FINAL` com pelo menos `MIN_VOTOS` votos (valores em `src/parametros.py`).
@@ -96,9 +96,9 @@ Escritas antes de qualquer consulta.
 
 | # | Pergunta | Colunas | Expectativa |
 |---|---|---|---|
-| P1 | A proporção de filmes com Oscar muda de um gênero para outro? | `generos`, `teve_oscar_indicacao`, `data_lancamento` | Drama e História têm a maior proporção, porque a premiação favorece dramas e filmes de época. Terror e Comédia têm a menor. Esperamos que isso valha em todas as décadas. |
-| P2 | Filmes de orçamento maior têm mais Oscar? | `orcamento`, `teve_oscar_indicacao`, `tem_franquia` | A proporção sobe do orçamento mais baixo para os intermediários e não continua subindo no mais alto. Nos orçamentos altos, os filmes de franquia têm proporção menor que os fora de franquia. |
-| P3 | A nota da crítica (`metascore`) separa o Oscar melhor que a nota do público (`nota_imdb`)? | `metascore`, `nota_imdb`, `n_votos_tmdb`, `teve_oscar_indicacao` | Sim. Quem premia é a crítica e a academia, então a diferença entre a faixa alta e a baixa do Metascore deve ser maior que a do IMDb. Com poucos votos a nota do público oscila mais, e a diferença deve ser ainda menor. |
+| P1 | A proporção de filmes com indicação ao Oscar (incluindo vencedores) muda de um gênero para outro? | `generos`, `teve_oscar_indicacao`, `data_lancamento` | Drama e História têm a maior proporção, porque a premiação favorece dramas e filmes de época. Terror e Comédia têm a menor. Esperamos que isso valha em todas as décadas. |
+| P2 | Filmes com orçamento maior têm mais indicação ao Oscar? | `orcamento`, `teve_oscar_indicacao`, `tem_franquia` | A proporção sobe do orçamento mais baixo para os intermediários e não continua subindo no mais alto. Nos orçamentos altos, os filmes de franquia têm proporção menor que os fora de franquia. |
+| P3 | A nota da crítica (`metascore`) separa a indicação ao Oscar melhor que a nota do público (`nota_imdb`)? | `metascore`, `nota_imdb`, `n_votos_tmdb`, `teve_oscar_indicacao` | Sim. Quem premia é a crítica e a academia, então a diferença entre a faixa alta e a baixa do Metascore deve ser maior que a do IMDb. Com poucos votos a nota do público oscila mais, e a diferença deve ser ainda menor. |
 
 ## 3. A varredura
 
@@ -137,7 +137,8 @@ con.sql(
 
 > **O que se vê:** A trusted tem 625 filmes, dos quais 530 ficaram na base de
 > exploração e 95 foram guardados a partir de 2023. Todos os 530 filmes da base
-> têm registro no OMDB. Entre eles, 194 têm Oscar e 336 não têm.
+> têm registro no OMDB. Entre eles, 194 têm indicação ao Oscar (incluindo
+> vencedores) e 336 não têm.
 >
 > A base tem forte concentração em inglês (505 filmes) e nos Estados Unidos
 > (369 filmes). Por ano, o maior volume está em 2019 (39), 2017 (35), 2018
@@ -145,11 +146,11 @@ con.sql(
 > equivalente a uma única década. Isso será considerado ao interpretar as
 > porcentagens por gênero e década.
 
-### 3.2 P1: gênero e Oscar
+### 3.2 P1: gênero e indicação ao Oscar
 
-Duas colunas: gênero e `teve_oscar_indicacao`. Só entram gêneros com pelo menos 20 filmes.
-Atenção: um filme com três gêneros aparece três vezes, então as linhas não
-somam o total de filmes.
+Duas colunas: gênero e `teve_oscar_indicacao`. Só entram gêneros com pelo
+menos 20 filmes. Atenção: um filme com três gêneros aparece três vezes, então
+as linhas não somam o total de filmes.
 
 ```{python}
 # com a coleta completa, só entram gêneros com 20 filmes ou mais
@@ -158,12 +159,12 @@ generos = con.sql(
     f"""
     WITH g AS (
         SELECT UNNEST(string_split(generos, ';')) AS genero,
-               CAST(teve_oscar_indicacao AS INTEGER) AS oscar
+               CAST(teve_oscar_indicacao AS INTEGER) AS indicacao_ou_vitoria_oscar
         FROM filmes_omdb WHERE generos IS NOT NULL
     )
-    SELECT genero, COUNT(*) AS n, SUM(oscar) AS com_oscar,
-           ROUND(100.0 * SUM(oscar) / COUNT(*), 1) AS pct_oscar
-    FROM g GROUP BY genero HAVING COUNT(*) >= {MIN_N} ORDER BY pct_oscar DESC
+    SELECT genero, COUNT(*) AS n, SUM(indicacao_ou_vitoria_oscar) AS com_indicacao_oscar,
+           ROUND(100.0 * SUM(indicacao_ou_vitoria_oscar) / COUNT(*), 1) AS pct_indicacao_oscar
+    FROM g GROUP BY genero HAVING COUNT(*) >= {MIN_N} ORDER BY pct_indicacao_oscar DESC
     """
 ).df()
 generos
@@ -179,31 +180,32 @@ por_decada = con.sql(
     WITH g AS (
         SELECT UNNEST(string_split(generos, ';')) AS genero,
                (year(TRY_CAST(data_lancamento AS DATE)) // 10) * 10 AS decada,
-               CAST(teve_oscar_indicacao AS INTEGER) AS oscar
+               CAST(teve_oscar_indicacao AS INTEGER) AS indicacao_ou_vitoria_oscar
         FROM filmes_omdb WHERE generos IS NOT NULL
     )
-    SELECT genero, decada, COUNT(*) AS n, ROUND(100.0 * SUM(oscar) / COUNT(*), 1) AS pct_oscar
+    SELECT genero, decada, COUNT(*) AS n, ROUND(100.0 * SUM(indicacao_ou_vitoria_oscar) / COUNT(*), 1) AS pct_indicacao_oscar
     FROM g WHERE genero IN ({lista}) AND decada IS NOT NULL
     GROUP BY genero, decada
     """
 ).df()
-print("% com Oscar, por gênero e década")
-display(por_decada.pivot(index="genero", columns="decada", values="pct_oscar"))
+print("% com indicação ao Oscar (incluindo vencedores), por gênero e década")
+display(por_decada.pivot(index="genero", columns="decada", values="pct_indicacao_oscar"))
 print("número de filmes em cada célula")
 display(por_decada.pivot(index="genero", columns="decada", values="n"))
 ```
 
 > **O que se vê:** A expectativa foi parcialmente confirmada. Drama aparece em
-> 151 ocorrências filme-gênero e tem Oscar em 87, 57,6%. História tem 14 de 19,
+> 151 ocorrências filme-gênero e tem indicação ao Oscar em 87, 57,6%. História tem 14 de 19,
 > 73,7%, mas ficou abaixo do limite geral de 20 linhas individuais usado na
-> tabela ordenada e merece cautela. Terror tem apenas 5 Oscar em 54, 9,3%, e
+> tabela ordenada e merece cautela. Terror tem apenas 5 indicações ao Oscar em 54, 9,3%, e
 > Comédia tem 45 em 144, 31,3%. Assim, Drama e História têm proporção alta,
 > enquanto Terror e Comédia têm proporção baixa.
 >
 > A vantagem muda por década: Drama cai de 60,8% em 2000 para 54,8% em 2010 e
 > sobe para 62,5% em 2020, mas a célula de 2020 tem apenas 16 filmes; Comédia
 > fica entre 28,6% e 33,3% nas décadas observadas. Terror tem 13,3% em 2010
-> e nenhuma ocorrência com Oscar em 2020, mas essa última célula tem 11 filmes.
+> e nenhuma ocorrência com indicação ao Oscar em 2020, mas essa última célula
+> tem 11 filmes.
 > As linhas de História têm 6 filmes em 2000 e 13 em 2010, por isso não podem
 > sustentar uma comparação estável em todas as décadas.
 >
@@ -213,7 +215,7 @@ display(por_decada.pivot(index="genero", columns="decada", values="n"))
 > `n_oscar_indicacao / n_filmes`; um filme com vários gêneros permanece em várias linhas
 > e não pode ser contado uma vez ao somar gêneros.
 
-### 3.3 P2: orçamento e Oscar
+### 3.3 P2: orçamento e indicação ao Oscar
 
 Duas colunas: orçamento (só filmes com orçamento conhecido) em quatro faixas de
 tamanho igual, e `teve_oscar_indicacao`.
@@ -222,12 +224,12 @@ tamanho igual, e `teve_oscar_indicacao`.
 orcamento = con.sql(
     """
     WITH b AS (
-        SELECT orcamento, tem_franquia, CAST(teve_oscar_indicacao AS INTEGER) AS oscar,
+        SELECT orcamento, tem_franquia, CAST(teve_oscar_indicacao AS INTEGER) AS indicacao_ou_vitoria_oscar,
                NTILE(4) OVER (ORDER BY orcamento) AS quartil
         FROM filmes_omdb WHERE orcamento IS NOT NULL
     )
     SELECT quartil, MIN(orcamento) AS de, MAX(orcamento) AS ate, COUNT(*) AS n,
-           ROUND(100.0 * SUM(oscar) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(indicacao_ou_vitoria_oscar) / COUNT(*), 1) AS pct_indicacao_oscar
     FROM b GROUP BY quartil ORDER BY quartil
     """
 ).df()
@@ -240,23 +242,23 @@ Terceira coluna: `tem_franquia`. Tabela cruzada.
 cruzada_orc = con.sql(
     """
     WITH b AS (
-        SELECT tem_franquia, CAST(teve_oscar_indicacao AS INTEGER) AS oscar,
+        SELECT tem_franquia, CAST(teve_oscar_indicacao AS INTEGER) AS indicacao_ou_vitoria_oscar,
                NTILE(4) OVER (ORDER BY orcamento) AS quartil
         FROM filmes_omdb WHERE orcamento IS NOT NULL
     )
     SELECT quartil, tem_franquia, COUNT(*) AS n,
-           ROUND(100.0 * SUM(oscar) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(indicacao_ou_vitoria_oscar) / COUNT(*), 1) AS pct_indicacao_oscar
     FROM b GROUP BY quartil, tem_franquia
     """
 ).df()
-print("% com Oscar")
-display(cruzada_orc.pivot(index="quartil", columns="tem_franquia", values="pct_oscar"))
+print("% com indicação ao Oscar (incluindo vencedores)")
+display(cruzada_orc.pivot(index="quartil", columns="tem_franquia", values="pct_indicacao_oscar"))
 print("número de filmes")
 display(cruzada_orc.pivot(index="quartil", columns="tem_franquia", values="n"))
 ```
 
 > **O que se vê:** Os resultados não seguem uma subida simples. Os 129 filmes
-> do 1º quartil têm 32,6% com Oscar, os 129 do 2º quartil têm 24,8%, os 128 do
+> do 1º quartil têm 32,6% com indicação ao Oscar, os 129 do 2º quartil têm 24,8%, os 128 do
 > 3º quartil têm 44,5% e os 128 do 4º quartil têm 48,4%.
 >
 > O orçamento conhecido não mostra um pico apenas nos intermediários: o 4º
@@ -269,7 +271,7 @@ display(cruzada_orc.pivot(index="quartil", columns="tem_franquia", values="n"))
 > regular. Os filmes sem orçamento conhecido ficaram fora desta pergunta,
 > porque a trusted transformou o zero do TMDB em ausência.
 
-### 3.4 P3: nota da crítica, nota do público e Oscar
+### 3.4 P3: nota da crítica, nota do público e indicação ao Oscar
 
 Duas colunas: `metascore` em faixas e `teve_oscar_indicacao`, depois o mesmo com
 `nota_imdb`.
@@ -293,7 +295,7 @@ for rotulo, coluna, expr in [("metascore", "metascore", faixas), ("nota_imdb", "
         con.sql(
             f"""
             SELECT {expr} AS faixa, COUNT(*) AS n,
-                   ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+                   ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_indicacao_oscar
             FROM filmes_omdb WHERE {coluna} IS NOT NULL GROUP BY 1 ORDER BY 1
             """
         ).df()
@@ -308,13 +310,13 @@ cruzada_notas = con.sql(
     f"""
     SELECT {faixas} AS faixa_metascore, {faixas_imdb} AS faixa_imdb,
            COUNT(*) AS n,
-           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_indicacao_oscar
     FROM filmes_omdb WHERE metascore IS NOT NULL AND nota_imdb IS NOT NULL
     GROUP BY 1, 2
     """
 ).df()
-print("% com Oscar")
-display(cruzada_notas.pivot(index="faixa_metascore", columns="faixa_imdb", values="pct_oscar"))
+print("% com indicação ao Oscar (incluindo vencedores)")
+display(cruzada_notas.pivot(index="faixa_metascore", columns="faixa_imdb", values="pct_indicacao_oscar"))
 print("número de filmes")
 display(cruzada_notas.pivot(index="faixa_metascore", columns="faixa_imdb", values="n"))
 
@@ -324,27 +326,27 @@ votos = con.sql(
                 WHEN n_votos_tmdb < 5000 THEN '2. 1000 a 4999'
                 ELSE '3. 5000 ou mais' END AS faixa_votos,
            {faixas} AS faixa_metascore, COUNT(*) AS n,
-           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_indicacao_oscar
     FROM filmes_omdb WHERE metascore IS NOT NULL
     GROUP BY 1, 2
     """
 ).df()
-print("% com Oscar por faixa de votos e faixa do Metascore")
-votos.pivot(index="faixa_votos", columns="faixa_metascore", values="pct_oscar")
+print("% com indicação ao Oscar por faixa de votos e de Metascore")
+votos.pivot(index="faixa_votos", columns="faixa_metascore", values="pct_indicacao_oscar")
 ```
 
-> **O que se vê:** Metascore separa o Oscar com uma diferença mais forte que o
-> IMDb. Na faixa mais baixa do Metascore, nenhuma das 40 observações tem Oscar;
-> na faixa mais alta, 66 de 81 têm Oscar, 81,5%. A diferença extrema é de
+> **O que se vê:** Metascore separa a indicação ao Oscar com uma diferença mais
+> forte que o IMDb. Na faixa mais baixa do Metascore, nenhuma das 40 observações
+> tem indicação; na faixa mais alta, 66 de 81 têm indicação, 81,5%. A diferença extrema é de
 > 81,5 pontos percentuais.
 >
-> Para o IMDb, a faixa abaixo de 6 tem 2 Oscar em 61, 3,3%, enquanto a faixa
-> de 8 ou mais tem 62 em 79, 78,5%. A diferença é de 75,2 pontos percentuais,
+> Para o IMDb, a faixa abaixo de 6 tem 2 filmes com indicação em 61, 3,3%,
+> enquanto a faixa de 8 ou mais tem 62 em 79, 78,5%. A diferença é de 75,2 pontos percentuais,
 > portanto 6,3 pontos menor que a diferença do Metascore.
 >
 > O controle por votos reforça a associação, mas produz células pequenas. Entre
 > filmes com pelo menos 5.000 votos, 63 de 73 com Metascore de 80 ou mais têm
-> Oscar, 86,3%, contra 0 de 26 abaixo de 40. Nas poucas observações com menos
+> indicação ao Oscar, 86,3%, contra 0 de 26 abaixo de 40. Nas poucas observações com menos
 > de 1.000 votos, não há célula suficiente para comparar extremos com confiança.
 > Por isso, a conclusão principal usa as faixas gerais e trata o cruzamento por
 > votos como controle, não como prova isolada.
@@ -352,15 +354,15 @@ votos.pivot(index="faixa_votos", columns="faixa_metascore", values="pct_oscar")
 ### 3.5 Controle: a origem da coleta
 
 Não é uma pergunta nova, é uma checagem do dado. Os filmes de coletas
-anteriores foram buscados pelos mais populares. Se eles tiverem mais Oscar que
-os da coleta por mês, a amostra antiga puxava para filmes premiados, e o valor
+anteriores foram buscados pelos mais populares. Se eles tiverem mais indicações
+ao Oscar que os da coleta por mês, a amostra antiga puxava para filmes premiados, e o valor
 de `teve_oscar_indicacao` na trusted depende de como o filme foi coletado.
 
 ```{python}
 con.sql(
     """
     SELECT origem_coleta, COUNT(*) AS n,
-           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_indicacao_oscar
     FROM filmes_omdb GROUP BY origem_coleta ORDER BY origem_coleta
     """
 ).df()
@@ -371,12 +373,12 @@ origem_decada = con.sql(
     """
     SELECT origem_coleta, (year(TRY_CAST(data_lancamento AS DATE)) // 10) * 10 AS decada,
            COUNT(*) AS n,
-           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_oscar
+           ROUND(100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*), 1) AS pct_indicacao_oscar
     FROM filmes_omdb GROUP BY 1, 2
     """
 ).df()
-print("% com Oscar por origem e década (a comparação justa é dentro da mesma década)")
-display(origem_decada.pivot(index="decada", columns="origem_coleta", values="pct_oscar"))
+print("% com indicação ao Oscar por origem e década (a comparação justa é dentro da mesma década)")
+display(origem_decada.pivot(index="decada", columns="origem_coleta", values="pct_indicacao_oscar"))
 print("número de filmes")
 origem_decada.pivot(index="decada", columns="origem_coleta", values="n")
 ```
@@ -388,9 +390,9 @@ origem_decada.pivot(index="decada", columns="origem_coleta", values="n")
 > Ainda assim, ela aparece em todos os registros e representa uma coleta baseada
 > em popularidade, que pode puxar a amostra para filmes mais premiados. Para a
 > Etapa 3, a origem deve permanecer como variável de controle e não pode servir
-> como explicação exclusiva do Oscar. A distribuição por década mostra 43,3%
-> com Oscar em 2000, 35,3% em 2010 e 28,9% em 2020, mas todas pertencem à mesma
-> origem.
+> como explicação exclusiva da indicação ao Oscar. A distribuição por década
+> mostra 43,3% com indicação em 2000, 35,3% em 2010 e 28,9% em 2020, mas todas
+> pertencem à mesma origem.
 
 ## 4. A quarentena relida
 
@@ -437,9 +439,9 @@ real passa e um acaso não.
 
 | # | Hipótese | Previsão para a parte guardada | Derrubada se |
 |---|---|---|---|
-| P1 | Drama tem mais Oscar que Comédia | Nos filmes lançados a partir de `DATA_CORTE`, Drama terá pelo menos 20 pontos percentuais a mais que Comédia. Na exploração, Drama teve 57,6% contra 31,3%, diferença de 26,3 pontos. | A diferença for menor que 20 pontos, Drama ficar abaixo de Comédia, ou a ordem se inverter. |
-| P2 | O Oscar cresce com o orçamento e a franquia muda a relação | Nos filmes lançados a partir de `DATA_CORTE`, o 4º quartil terá pelo menos 12 pontos percentuais a mais que o 2º quartil. Na exploração, 48,4% contra 24,8%, diferença de 23,6 pontos. Também esperamos que franquias tenham pelo menos 10 pontos acima de não franquias no 4º quartil. | O 2º ou outro quartil superar o 4º por 12 pontos ou mais, ou não franquias ficarem pelo menos 10 pontos acima das franquias no mesmo quartil. |
-| P3 | O Metascore separa o Oscar melhor que o IMDb | Nos filmes lançados a partir de `DATA_CORTE`, a diferença extrema do Metascore será pelo menos 3 pontos percentuais maior que a do IMDb. Na exploração, 81,5 pontos contra 75,2, diferença de 6,3 pontos. | A diferença do IMDb superar ou empatar a do Metascore, ou o Metascore perder vantagem por pelo menos 3 pontos percentuais. |
+| P1 | Drama tem mais indicação ao Oscar que Comédia | Nos filmes lançados a partir de `DATA_CORTE`, Drama terá pelo menos 20 pontos percentuais a mais que Comédia. Na exploração, Drama teve 57,6% contra 31,3%, diferença de 26,3 pontos. | A diferença for menor que 20 pontos, Drama ficar abaixo de Comédia, ou a ordem se inverter. |
+| P2 | A indicação ao Oscar varia com orçamento e franquia | Nos filmes lançados a partir de `DATA_CORTE`, o 4º quartil terá pelo menos 12 pontos percentuais a mais que o 2º quartil. Na exploração, 48,4% contra 24,8%, diferença de 23,6 pontos. Também esperamos que franquias tenham pelo menos 10 pontos acima de não franquias no 4º quartil. | O 2º ou outro quartil superar o 4º por 12 pontos ou mais, ou não franquias ficarem pelo menos 10 pontos acima das franquias no mesmo quartil. |
+| P3 | O Metascore separa a indicação ao Oscar melhor que o IMDb | Nos filmes lançados a partir de `DATA_CORTE`, a diferença extrema do Metascore será pelo menos 3 pontos percentuais maior que a do IMDb. Na exploração, 81,5 pontos contra 75,2, diferença de 6,3 pontos. | A diferença do IMDb superar ou empatar a do Metascore, ou o Metascore perder vantagem por pelo menos 3 pontos percentuais. |
 
 ## 6. Perguntas para depois
 
@@ -448,6 +450,6 @@ Sem investigar agora.
 - Diretor com filme recente premiado tem mais chance de ter outro filme premiado?
 - O mês de lançamento importa (filmes de fim de ano contra os do meio do ano)?
 - Os filmes sem registro de Awards no OMDB diferem dos demais em gênero ou orçamento?
-- O resultado muda se o alvo for `n_vitorias` maior ou igual a 5 em vez do Oscar?
-- O elenco principal ajuda a prever o Oscar além do gênero?
-- Filmes de outros países e idiomas têm Oscar na mesma proporção que os de língua inglesa?
+- O resultado muda se o alvo for `n_vitorias` maior ou igual a 5 em vez da indicação ao Oscar?
+- O elenco principal ajuda a prever a indicação ao Oscar além do gênero?
+- Filmes de outros países e idiomas têm indicação ao Oscar na mesma proporção que os de língua inglesa?
