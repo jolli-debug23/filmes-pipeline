@@ -79,6 +79,10 @@ vencido ou não; `teve_oscar_vitoria` marca separadamente quem venceu.
 - **Granularidade:** uma linha por década e gênero (`fato_oscar_genero_decada`).
   Um filme com três gêneros entra em três linhas, então `n_filmes` não soma o
   total de filmes quando se juntam gêneros.
+- **Orçamento por gênero:** o orçamento do filme entra uma vez em cada gênero
+  ao qual ele pertence. Somar orçamentos de gêneros diferentes conta o mesmo
+  filme mais de uma vez e não representa um total geral válido; para o total
+  no grão filme, use a `fato_filme`.
 - **Filtro que fica:** só filmes com registro no OMDB (`tem_dado_omdb`). Sem
   registro, a ausência de texto de prêmios não quer dizer ausência de indicação.
 - **Chave da linha atômica que se perde:** o `tmdb_id`. Da linha agregada não se
