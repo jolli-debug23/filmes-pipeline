@@ -482,6 +482,7 @@ version = "1.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "duckdb" },
+    { name = "jupyter" },
     { name = "matplotlib" },
     { name = "pandas" },
     { name = "pandera" },
@@ -491,9 +492,17 @@ dependencies = [
     { name = "requests" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "ipykernel" },
+    { name = "jupyter" },
+    { name = "nbformat" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "duckdb", specifier = ">=1.5.5" },
+    { name = "jupyter", specifier = ">=1.1.1" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "pandas", specifier = ">=3.0.5" },
     { name = "pandera", specifier = ">=0.33.1" },
@@ -501,6 +510,13 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.2.3" },
     { name = "quarto-cli", specifier = ">=1.10.18" },
     { name = "requests", specifier = ">=2.34.2" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "ipykernel", specifier = ">=7.3.0" },
+    { name = "jupyter", specifier = ">=1.1.1" },
+    { name = "nbformat", specifier = ">=5.11.1" },
 ]
 
 [[package]]

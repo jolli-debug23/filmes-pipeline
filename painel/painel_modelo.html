@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quem o Oscar escolhe? Painel de curadoria</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,700&family=Bricolage+Grotesque:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#150f21;--bg2:#1d1530;--line:#33284d;--tx:#f1eadf;--mu:#a094b8;--gold:#e8b94a;--teal:#4fc1ae;--lil:#6d5f8f;--r:6px;
+--serif:'Fraunces',Georgia,serif;--sans:'Bricolage Grotesque',system-ui,sans-serif}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(1200px 600px at 12% -10%,#2b1d47 0,transparent 60%),var(--bg);color:var(--tx);font:400 16px/1.55 var(--sans)}
+a,button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+header.top{position:sticky;top:0;z-index:20;background:rgba(21,15,33,.86);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding-top:12px;padding-bottom:12px}
+.brand{font:500 18px var(--serif);letter-spacing:.01em}
+.ctl{display:flex;gap:18px;flex-wrap:wrap}
+.seg{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mu)}
+.seg div{display:flex;background:var(--bg2);border:1px solid var(--line);border-radius:99px;padding:3px}
+.seg button{background:none;border:0;border-radius:99px;padding:5px 14px;cursor:pointer;color:var(--mu);transition:background .2s,color .2s}
+.seg button[aria-pressed=true]{background:var(--gold);color:#241a05;font-weight:500}
+.hero{padding:72px 0 28px}
+h1{font:300 clamp(40px,6.4vw,84px)/1.02 var(--serif);letter-spacing:-.02em;margin:0 0 20px;max-width:15ch}
+.lead{font-size:19px;color:#d5cce4;max-width:58ch;margin:0}
+.lead b{color:var(--gold);font-weight:500}
+.field{margin:44px 0 10px;position:relative}
+.field svg{width:100%;height:auto;display:block;overflow:visible}
+.d{fill:var(--c);transition:opacity .45s,fill .3s;transform-box:fill-box;transform-origin:center;animation:rise .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--k)*34ms)}
+.nom{--c:var(--gold)}.no{--c:var(--lil)}.nu{--c:#40365a}
+.gd{fill:transparent;stroke:var(--c);stroke-width:1.4}
+.off{opacity:.08}
+.d:hover{opacity:1;stroke:#fff;stroke-width:1.5}
+@keyframes rise{from{opacity:0;transform:translateY(22px) scale(.6)}}
+.axis{fill:var(--mu);font-size:12px}
+.legend{display:flex;gap:22px;flex-wrap:wrap;font-size:14px;color:var(--mu);margin:6px 0 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;vertical-align:-1px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:0;margin:48px 0 0;border-top:1px solid var(--line)}
+.kpi{padding:22px 20px 22px 0}
+.kpi+.kpi{padding-left:20px;border-left:1px solid var(--line)}
+.kpi strong{display:block;font:300 44px/1.05 var(--serif);letter-spacing:-.02em}
+.kpi span{font-size:14px;color:var(--mu);display:block}
+.geral{padding:56px 0;border-top:1px solid var(--line)}
+.geral h2{font:400 clamp(24px,3vw,34px)/1.15 var(--serif);margin:0}
+.kpis{margin-top:24px!important}
+section.blk{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:56px;padding:84px 0;border-top:1px solid var(--line)}
+section.blk h2{font:400 clamp(26px,3.2vw,38px)/1.12 var(--serif);letter-spacing:-.01em;margin:0 0 16px}
+section.blk p{color:#cfc5df;margin:0 0 12px;max-width:44ch}
+.note{font-size:13.5px;color:var(--mu)}
+.cols{display:flex;align-items:flex-end;gap:14px;height:300px;padding-top:30px}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}
+.pair{display:flex;gap:6px;align-items:flex-end;width:100%;height:100%}
+.bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;min-width:0}
+.bar em{font:normal 500 15px var(--sans);margin-bottom:2px;white-space:nowrap}
+.bar small{font-size:11.5px;color:var(--mu);margin-bottom:6px}
+.bar u{display:block;width:100%;border-radius:var(--r) var(--r) 0 0;background:var(--lil);text-decoration:none;transition:height .6s cubic-bezier(.2,.8,.2,1);min-height:2px}
+.bar.g u{background:var(--gold)}.bar.t u{background:var(--teal)}.bar.few u{background:repeating-linear-gradient(135deg,#3d3358 0 4px,#2b2144 4px 8px)}
+.bar.few em{color:var(--mu)}
+.lab{text-align:center;font-size:13.5px;color:var(--mu);margin-top:10px;line-height:1.3}
+.grp{display:flex;gap:14px;border-top:1px solid var(--line);margin-top:0}
+.grp .lab{flex:1}
+.rows{display:grid;gap:7px}
+.row{display:grid;grid-template-columns:128px 1fr 118px;gap:14px;align-items:center;font-size:14.5px}
+.row .tr{height:12px;background:var(--bg2);border-radius:99px;overflow:hidden}
+.row .fl{height:100%;border-radius:99px;background:var(--lil);transition:width .6s cubic-bezier(.2,.8,.2,1)}
+.row.g .fl{background:var(--gold)}.row.t .fl{background:var(--teal)}
+.row b{font-weight:500;text-align:right}.row b small{color:var(--mu);font-weight:400;margin-left:6px}
+.row.g,.row.t{font-weight:500}
+.cmp{display:grid;gap:30px}
+.cmp h3{font:500 15px var(--sans);color:var(--mu);margin:0 0 12px}
+.tip{position:fixed;z-index:50;pointer-events:none;background:#0c0817;border:1px solid var(--line);border-radius:var(--r);padding:10px 13px;font-size:13.5px;line-height:1.45;max-width:260px;opacity:0;transition:opacity .15s}
+.tip b{display:block;font:500 16px var(--serif);margin-bottom:3px}
+footer{border-top:1px solid var(--line);padding:36px 0 64px;color:var(--mu);font-size:13.5px}
+footer p{max-width:80ch;margin:0 0 8px}
+@media(max-width:860px){section.blk{grid-template-columns:1fr;gap:28px;padding:56px 0}.row{grid-template-columns:100px 1fr 96px}.kpi+.kpi{border-left:0;padding-left:0}.top .wrap{padding-top:8px;padding-bottom:8px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <div class="brand">Oscar e o catálogo</div>
+</div></header>
+
+<main class="wrap">
+<section class="hero">
+  <h1>Quem o Oscar escolhe?</h1>
+  <p class="lead">Cada ponto é um filme; o dourado marca quem chegou à indicação.</p>
+  <div class="field" id="field"></div>
+  <div class="legend">
+    <span><i style="background:var(--gold)"></i>indicado ao Oscar</span>
+    <span><i style="background:var(--lil)"></i>não indicado</span>
+    <span><i style="background:#40365a"></i>sem dado no OMDb</span>
+    <span><i style="border:1.4px solid var(--lil)"></i>parte guardada (2023–2024)</span>
+  </div>
+  </section>
+
+<section class="geral" id="geral">
+  <h2 id="h-geral"></h2>
+  <div class="kpis" id="kpis"></div>
+</section>
+
+<section class="blk" id="evolucao">
+  <div><h2 id="h-evo"></h2><p>Taxa de indicação por ano, de 2000 a 2022, com indicados sobre filmes analisados e o Metascore médio.</p></div>
+  <div class="rows" id="r-evo"></div>
+</section>
+
+<section class="blk" id="coleta">
+  <div><h2 id="h-coleta"></h2><p>Filmes coletados por popularidade concentram a maior parte das indicações. Misturar as duas coletas sem separar a origem faz a chance de premiação parecer maior do que é na amostra mensal.</p></div>
+  <div><div class="cols" id="c-coleta"></div><div class="grp" id="l-coleta"></div></div>
+</section>
+
+<section class="blk" id="critica">
+  <div><h2 id="h-critica"></h2><p>Quanto melhor a recepção da crítica e do público, maior a fatia de filmes indicados. A diferença entre as faixas extremas é a mais forte de toda a análise.</p><p class="note">Associação, não causa: uma nota alta não garante indicação.</p></div>
+  <div class="cmp">
+    <div><h3>Metascore</h3><div class="cols" id="c-meta" style="height:230px"></div><div class="grp" id="l-meta"></div></div>
+    <div><h3>Nota IMDb</h3><div class="cols" id="c-imdb" style="height:230px"></div><div class="grp" id="l-imdb"></div></div>
+  </div>
+</section>
+
+<section class="blk" id="genero">
+  <div><h2 id="h-genero"></h2><p id="p-genero"></p><p class="note">Um filme conta uma vez em cada gênero dele. Só aparecem gêneros com 20 filmes ou mais.</p></div>
+  <div class="rows" id="r-genero"></div>
+</section>
+
+<section class="blk" id="orcamento">
+  <div><h2 id="h-orc"></h2><p>Orçamento maior vem junto com mais indicações, mas na parte guardada os dados não decidem. Na exploração, franquias ficam atrás em Q1 a Q3 e à frente em Q4.</p><p class="note">Quartis calculados sobre os filmes da exploração com orçamento informado.</p></div>
+  <div><div class="cols" id="c-orc"></div><div class="grp" id="l-orc"></div>
+    <div class="legend"><span><i style="background:var(--teal)"></i>fora de franquia</span><span><i style="background:var(--gold)"></i>franquia</span></div></div>
+</section>
+</main>
+
+<footer><div class="wrap">
+  <p>Base: filmes lançados entre 2000 e 2024 com ao menos 100 votos no TMDB. A exploração vai até 2022; 2023 e 2024 formam a parte guardada, usada só na validação estatística final.</p>
+  <p>Os números vêm do catálogo (visoes.js) e, salvo o campo de pontos, cobrem só a exploração. Taxa de indicação = filmes indicados ao Oscar (incluindo vencedores) sobre filmes com dado no OMDb. Orçamento zero no TMDB significa “não informado” e fica fora das contas.</p>
+</div></footer>
+<div class="tip" id="tip"></div>
+
+<script src="visoes.js"></script>
+<script>
+const D=__DADOS__;
+const G=D.generos,F=D.filmes.map(r=>({id:r[0],t:r[1],y:r[2],o:r[3],f:r[4],n:r[5],m:r[6],i:r[7],b:r[8],g:r[9],h:r[10]}));
+const V=window.DADOS_PAINEL;
+const $=id=>document.getElementById(id);
+const pt=(v,d=1)=>v.toLocaleString('pt-BR',{maximumFractionDigits:d});
+const pc=v=>v==null?'–':pt(v*100)+'%';
+/* campo de pontos: um ponto por filme, posição fixa */
+const W=1000,CW=40,Y0=2000,Y1=2024;
+(function build(){
+  const by={};F.forEach(d=>(by[d.y]=by[d.y]||[]).push(d));
+  const rank=d=>d.n===1?0:d.n===0?1:2;
+  let mx=0;Object.values(by).forEach(a=>{mx=Math.max(mx,a.length)});
+  const H=Math.ceil(mx/3)*11+44;let s='';
+  for(let y=Y0;y<=Y1;y++){const a=(by[y]||[]).sort((p,q)=>rank(p)-rank(q)||p.id-q.id),c=y-Y0;
+    a.forEach((d,k)=>{d.x=c*CW+10+(k%3)*11;d.yy=H-30-Math.floor(k/3)*11;d.k=c;
+      s+=`<circle class="d ${d.n===1?'nom':d.n===0?'no':'nu'}${d.h?' gd':''}" id="p${d.id}" cx="${d.x}" cy="${d.yy}" r="4.3" style="--k:${c}" data-i="${d.id}"/>`});
+    if(y%5===0||y===Y1)s+=`<text class="axis" x="${c*CW+16}" y="${H-6}" text-anchor="middle">${y}</text>`}
+  const xs=(2023-Y0)*CW-4;
+  s+=`<line x1="${xs}" x2="${xs}" y1="0" y2="${H-24}" stroke="#4a3d6b" stroke-dasharray="3 5"/><text class="axis" x="${xs+8}" y="10">parte guardada</text>`;
+  $('field').innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Cada ponto é um filme, agrupado por ano de lançamento. Pontos dourados são filmes indicados ao Oscar.">${s}</svg>`;
+})();
+const byId=Object.fromEntries(F.map(d=>[d.id,d]));
+const tip=$('tip');
+$('field').addEventListener('mousemove',e=>{const c=e.target.closest('.d');if(!c){tip.style.opacity=0;return}
+  const d=byId[c.dataset.i];
+  tip.innerHTML=`<b>${d.t}</b>${d.y} · ${d.n===1?'Indicado ao Oscar':d.n===0?'Sem indicação':'Sem dado no OMDb'}<br>Metascore ${d.m??'–'} · IMDb ${d.i!=null?pt(d.i):'–'}<br>Orçamento ${d.b!=null?'US$ '+pt(d.b,1)+' mi':'não informado'}`;
+  tip.style.left=Math.min(e.clientX+16,innerWidth-280)+'px';tip.style.top=(e.clientY+16)+'px';tip.style.opacity=1});
+$('field').addEventListener('mouseleave',()=>tip.style.opacity=0);
+
+/* componentes: só desenham o que o painel.py gravou, sem recalcular */
+function cols(id,lid,items){
+  const mx=Math.max(.12,...items.map(i=>i.v||0))*1.12;
+  $(id).innerHTML=items.map(i=>`<div class="col"><div class="bar ${i.c||''}"><em>${pc(i.v)}</em><small>n=${i.n}</small><u style="height:${(i.v||0)/mx*72}%"></u></div></div>`).join('');
+  $(lid).innerHTML=items.map(i=>`<div class="lab">${i.l}</div>`).join('');
+}
+function grouped(id,lid,groups){
+  const mx=Math.max(.12,...groups.flatMap(g=>g.b.map(b=>b.v||0)))*1.12;
+  $(id).innerHTML=groups.map(g=>`<div class="col"><div class="pair">${g.b.map(b=>`<div class="bar ${b.few?'few':b.c}"><em>${pc(b.v).replace('%','')}</em><small>n=${b.n}</small><u style="height:${(b.v||0)/mx*66}%"></u></div>`).join('')}</div></div>`).join('');
+  $(lid).innerHTML=groups.map(g=>`<div class="lab">${g.l}</div>`).join('');
+}
+const row=(nome,v,max,txt,c)=>`<div class="row ${c}"><span>${nome}</span><div class="tr"><div class="fl" style="width:${v/max*100}%"></div></div><b>${pc(v)}<small>${txt}</small></b></div>`;
+const titulo=(id,k)=>$(id).textContent=V[k].titulo;
+
+if(!V){$('h-geral').textContent='visoes.js não encontrado: rode uv run python src/painel.py';}
+else{
+  titulo('h-geral','visao_geral');titulo('h-evo','evolucao');titulo('h-coleta','origem');
+  titulo('h-critica','critica');titulo('h-genero','genero');titulo('h-orc','orcamento');
+  $('kpis').innerHTML=V.visao_geral.cards.map(c=>`<div class="kpi"><strong>${c.valor}</strong><span>${c.titulo}</span><span>${c.sobe?'▲':'▼'} ${c.variacao} (${V.visao_geral.ano_anterior}: ${c.anterior})</span></div>`).join('');
+
+  const e=V.evolucao,me=Math.max(...e.taxa);
+  $('r-evo').innerHTML=e.anos.map((y,k)=>row(y,e.taxa[k],me,`${e.indicados[k]}/${e.filmes[k]} · MS ${pt(e.metascore[k])}`,k===e.anos.length-1?'g':'')).join('');
+  document.querySelectorAll('#r-evo .row').forEach(r=>r.style.gridTemplateColumns='48px 1fr 190px');
+
+  cols('c-coleta','l-coleta',V.origem.linhas.map(l=>{const p=l.origem==='legado_popularidade';return{l:p?'popularidade no TMDB':'amostra mensal',v:l.taxa,n:l.filmes,c:p?'g':'t'}}));
+
+  const faixa=a=>a.map((f,k)=>({l:f.faixa,v:f.taxa,n:f.n,c:k===a.length-1?'g':''}));
+  cols('c-meta','l-meta',faixa(V.critica.metascore));
+  cols('c-imdb','l-imdb',faixa(V.critica.imdb));
+
+  const gs=V.genero.linhas,mg=gs[0].taxa*1.05;
+  $('r-genero').innerHTML=gs.map(x=>row(x.genero,x.taxa,mg,'n='+x.n,x.genero==='Drama'?'g':x.genero==='Comédia'?'t':'')).join('');
+  $('p-genero').textContent='Drama x Comédia por coleta: '+V.genero.drama_comedia_por_origem.map(o=>`${o.origem==='legado_popularidade'?'popularidade':'mensal'}, ${pc(o.drama)} x ${pc(o.comedia)}`).join('; ')+'.';
+
+  grouped('c-orc','l-orc',V.orcamento.faixas.map(f=>({l:`${f.faixa}<br>total ${pc(f.taxa)}`,b:['nao','sim'].map(k=>{const x=f.franquia[k]||{taxa:null,n:0,poucos:true};return{v:x.taxa,n:x.n,few:x.poucos,c:k==='sim'?'g':'t'}})})));
+}
+</script>
+</body>
+</html>

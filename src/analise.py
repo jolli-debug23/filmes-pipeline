@@ -15,6 +15,7 @@ import random
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -67,6 +68,12 @@ def difference_of_rates(
 
 
 def percentile(sorted_values: Sequence[float], probability: float) -> float:
+    if not sorted_values:
+        raise ValueError("A lista de valores para o percentil não pode estar vazia.")
+    if not (0.0 <= probability <= 1.0):
+        raise ValueError(
+            f"A probabilidade deve estar entre 0 e 1, recebido: {probability}."
+        )
     position = (len(sorted_values) - 1) * probability
     lower = math.floor(position)
     upper = math.ceil(position)
@@ -76,7 +83,7 @@ def percentile(sorted_values: Sequence[float], probability: float) -> float:
 
 def summarize_group(
     label: str, group: Sequence[bool], outcome: Sequence[bool]
-) -> None:
+) -> dict[str, Any]:
     denominator = sum(group)
     if denominator == 0:
         raise ValueError(f"O grupo '{label}' está vazio na parte guardada.")
@@ -84,10 +91,14 @@ def summarize_group(
         is_member and has_outcome
         for is_member, has_outcome in zip(group, outcome)
     )
-    print(
-        f"  {label}: {numerator}/{denominator} "
-        f"({100 * numerator / denominator:.1f}%)"
-    )
+    taxa = numerator / denominator
+    print(f"  {label}: {numerator}/{denominator} ({100 * taxa:.1f}%)")
+    return {
+        "grupo": label,
+        "numerador": numerator,
+        "denominador": denominator,
+        "taxa": taxa,
+    }
 
 
 def run_test(
@@ -97,10 +108,12 @@ def run_test(
     reason: str,
     n_filmes: int,
     rng: random.Random,
-) -> None:
+) -> dict[str, Any]:
     observed = statistic(range(n_filmes))
     if observed is None or not math.isfinite(observed):
-        raise ValueError(f"Não foi possível calcular a diferença observada para {label}.")
+        raise ValueError(
+            f"Não foi possível calcular a diferença observada para {label}."
+        )
 
     samples: list[float] = []
     for _ in range(N_BOOTSTRAP):
@@ -133,14 +146,26 @@ def run_test(
         verdict = "os dados não decidem"
 
     print(f"\n{label}")
-    print(f"  Diferença observada: {100 * observed:.1f} p.p.")
-    print(f"  IC bootstrap de 95%: [{100 * ci_low:.1f}, {100 * ci_high:.1f}] p.p.")
+    print(f"  Diferença observada: {100 * observed:+.1f} p.p.")
+    print(f"  IC bootstrap de 95%: [{100 * ci_low:+.1f}, {100 * ci_high:+.1f}] p.p.")
     print(
         f"  p-valor unilateral (H0: diferença <= {100 * minimum_effect:.1f} p.p.): "
         f"{p_value:.4f}"
     )
     print(f"  Veredito pelo IC: {verdict}")
     print(f"  Margem mínima: {100 * minimum_effect:.1f} p.p. — {reason}")
+
+    return {
+        "hipotese": label,
+        "limiar_minimo": minimum_effect,
+        "diferenca_obs": observed,
+        "ic_inferior": ci_low,
+        "ic_superior": ci_high,
+        "p_valor": p_value,
+        "veredito": verdict,
+        "n_reamostragens_validas": len(samples),
+        "justificativa_limiar": reason,
+    }
 
 
 def assign_budget_quartiles(
@@ -164,6 +189,143 @@ def assign_budget_quartiles(
                 remainder + (position - first_boundary) // quotient + 1
             )
     return quartiles
+
+
+def _to_strict_bool_list(series: pd.Series, column_name: str) -> list[bool]:
+    if series.isna().any():
+        raise ValueError(f"A coluna obrigatória '{column_name}' contém nulos.")
+    return series.astype(bool).tolist()
+
+
+def avaliar_guardada(
+    heldout: pd.DataFrame,
+    seed: int = SEED,
+    verbose: bool = True,
+) -> pd.DataFrame:
+    """Executa os quatro testes bootstrap na parte guardada e retorna um DataFrame."""
+    df = heldout.copy().reset_index(drop=True)
+    if df.empty:
+        raise ValueError(f"A parte guardada está vazia para o corte {DATA_CORTE}.")
+
+    has_omdb = _to_strict_bool_list(df["tem_dado_omdb"], "tem_dado_omdb")
+    outcomes = _to_strict_bool_list(df["teve_oscar_indicacao"], "teve_oscar_indicacao")
+    franchise_raw = _to_strict_bool_list(df["tem_franquia"], "tem_franquia")
+
+    n_filmes = len(df)
+    n_omdb = sum(has_omdb)
+    if n_omdb < n_filmes and verbose:
+        print(
+            f"Aviso: {n_filmes - n_omdb} filme(s) sem registro OMDB na parte guardada "
+            "serão excluídos dos testes dependentes de OMDB."
+        )
+
+    rng = random.Random(seed)
+    resultados: list[dict[str, Any]] = []
+
+    genres = [
+        {part.strip() for part in value.split(";") if part.strip()}
+        if isinstance(value, str)
+        else set()
+        for value in df["generos"]
+    ]
+    drama = [has_omdb[i] and "Drama" in genres[i] for i in range(n_filmes)]
+    comedy = [has_omdb[i] and "Comédia" in genres[i] for i in range(n_filmes)]
+    if verbose:
+        summarize_group("Drama", drama, outcomes)
+        summarize_group("Comédia", comedy, outcomes)
+    resultados.append(
+        run_test(
+            "P1 — indicação ao Oscar: Drama menos Comédia",
+            difference_of_rates(drama, comedy, outcomes),
+            MINIMO_P1,
+            "20 p.p. preserva diferença substancial frente à separação observada na exploração.",
+            n_filmes,
+            rng,
+        )
+    )
+
+    budget_eligible = [
+        has_omdb[i] and pd.notna(df.at[i, "orcamento"]) for i in range(n_filmes)
+    ]
+    quartiles = assign_budget_quartiles(df, budget_eligible)
+    q2 = [quartile == 2 for quartile in quartiles]
+    q4 = [quartile == 4 for quartile in quartiles]
+    if verbose:
+        summarize_group("Orçamento Q2", q2, outcomes)
+        summarize_group("Orçamento Q4", q4, outcomes)
+    resultados.append(
+        run_test(
+            "P2a — indicação ao Oscar: orçamento Q4 menos Q2",
+            difference_of_rates(q4, q2, outcomes),
+            MINIMO_P2A,
+            "12 p.p. é metade, arredondada, da diferença exploratória de 23,6 p.p.",
+            n_filmes,
+            rng,
+        )
+    )
+
+    franchise = [has_omdb[i] and franchise_raw[i] for i in range(n_filmes)]
+    not_franchise = [has_omdb[i] and not franchise_raw[i] for i in range(n_filmes)]
+    if verbose:
+        summarize_group("Franquia (com OMDB)", franchise, outcomes)
+        summarize_group("Fora de franquia (com OMDB)", not_franchise, outcomes)
+    resultados.append(
+        run_test(
+            "P2b — indicação ao Oscar: franquia menos fora de franquia (com OMDB)",
+            difference_of_rates(franchise, not_franchise, outcomes),
+            MINIMO_P2B,
+            "10 p.p. equivale a dez indicações adicionais por 100 filmes e evita decidir por uma diferença trivial.",
+            n_filmes,
+            rng,
+        )
+    )
+
+    metascore = df["metascore"]
+    imdb = df["nota_imdb"]
+    meta_low = [
+        has_omdb[i] and pd.notna(metascore.iloc[i]) and metascore.iloc[i] < 40
+        for i in range(n_filmes)
+    ]
+    meta_high = [
+        has_omdb[i] and pd.notna(metascore.iloc[i]) and metascore.iloc[i] >= 80
+        for i in range(n_filmes)
+    ]
+    imdb_low = [
+        has_omdb[i] and pd.notna(imdb.iloc[i]) and imdb.iloc[i] < 6
+        for i in range(n_filmes)
+    ]
+    imdb_high = [
+        has_omdb[i] and pd.notna(imdb.iloc[i]) and imdb.iloc[i] >= 8
+        for i in range(n_filmes)
+    ]
+    if verbose:
+        summarize_group("Metascore < 40", meta_low, outcomes)
+        summarize_group("Metascore >= 80", meta_high, outcomes)
+        summarize_group("IMDb < 6", imdb_low, outcomes)
+        summarize_group("IMDb >= 8", imdb_high, outcomes)
+
+    def p3_statistic(indices: Sequence[int]) -> float | None:
+        meta_gap_high = rate(indices, meta_high, outcomes)
+        meta_gap_low = rate(indices, meta_low, outcomes)
+        imdb_gap_high = rate(indices, imdb_high, outcomes)
+        imdb_gap_low = rate(indices, imdb_low, outcomes)
+        rates = (meta_gap_high, meta_gap_low, imdb_gap_high, imdb_gap_low)
+        if any(value is None for value in rates):
+            return None
+        return (meta_gap_high - meta_gap_low) - (imdb_gap_high - imdb_gap_low)
+
+    resultados.append(
+        run_test(
+            "P3 — vantagem do Metascore sobre o IMDb nas diferenças extremas",
+            p3_statistic,
+            MINIMO_P3,
+            "3 p.p. é metade, arredondada, da vantagem exploratória de 6,3 p.p.",
+            n_filmes,
+            rng,
+        )
+    )
+
+    return pd.DataFrame(resultados)
 
 
 def main() -> None:
@@ -205,11 +367,6 @@ def main() -> None:
         raise ValueError(f"A parte guardada está vazia para o corte {DATA_CORTE}.")
     if dates.loc[heldout_mask].lt(cutoff).any():
         raise AssertionError("A parte guardada contém filme anterior ao corte.")
-    if not heldout["tem_dado_omdb"].all():
-        raise ValueError(
-            "A parte guardada contém filmes sem registro OMDB; "
-            "a indicação não pode ser inferida como ausência."
-        )
 
     print(f"Corte temporal: {DATA_CORTE}")
     print(
@@ -233,110 +390,7 @@ def main() -> None:
     print("  P2b: 10 p.p. — dez indicações adicionais por 100 filmes.")
     print("  P3: 3 p.p. — metade arredondada da vantagem exploratória de 6,3 p.p.")
 
-    outcomes = heldout["teve_oscar_indicacao"].astype(bool).tolist()
-    has_omdb = heldout["tem_dado_omdb"].astype(bool).tolist()
-    n_filmes = len(heldout)
-    rng = random.Random(SEED)
-
-    genres = [
-        {
-            part.strip()
-            for part in value.split(";")
-            if part.strip()
-        }
-        if isinstance(value, str)
-        else set()
-        for value in heldout["generos"]
-    ]
-    drama = [has_omdb[i] and "Drama" in genres[i] for i in range(n_filmes)]
-    comedy = [has_omdb[i] and "Comédia" in genres[i] for i in range(n_filmes)]
-    summarize_group("Drama", drama, outcomes)
-    summarize_group("Comédia", comedy, outcomes)
-    run_test(
-        "P1 — indicação ao Oscar: Drama menos Comédia",
-        difference_of_rates(drama, comedy, outcomes),
-        MINIMO_P1,
-        "20 p.p. preserva diferença substancial frente à separação "
-        "observada na exploração.",
-        n_filmes,
-        rng,
-    )
-
-    budget_eligible = [
-        has_omdb[i] and pd.notna(heldout.at[i, "orcamento"])
-        for i in range(n_filmes)
-    ]
-    quartiles = assign_budget_quartiles(heldout, budget_eligible)
-    q2 = [quartile == 2 for quartile in quartiles]
-    q4 = [quartile == 4 for quartile in quartiles]
-    summarize_group("Orçamento Q2", q2, outcomes)
-    summarize_group("Orçamento Q4", q4, outcomes)
-    run_test(
-        "P2a — indicação ao Oscar: orçamento Q4 menos Q2",
-        difference_of_rates(q4, q2, outcomes),
-        MINIMO_P2A,
-        "12 p.p. é metade, arredondada, da diferença exploratória de 23,6 p.p.",
-        n_filmes,
-        rng,
-    )
-
-    franchise = heldout["tem_franquia"].astype(bool).tolist()
-    not_franchise = [not value for value in franchise]
-    summarize_group("Franquia (todos os filmes guardados)", franchise, outcomes)
-    summarize_group(
-        "Fora de franquia (todos os filmes guardados)", not_franchise, outcomes
-    )
-    run_test(
-        "P2b — indicação ao Oscar: franquia menos fora de franquia "
-        "(todos os guardados)",
-        difference_of_rates(franchise, not_franchise, outcomes),
-        MINIMO_P2B,
-        "10 p.p. equivale a dez indicações adicionais por 100 filmes e evita decidir por uma diferença trivial.",
-        n_filmes,
-        rng,
-    )
-
-    metascore = heldout["metascore"]
-    imdb = heldout["nota_imdb"]
-    meta_low = [
-        has_omdb[i] and pd.notna(metascore.iloc[i]) and metascore.iloc[i] < 40
-        for i in range(n_filmes)
-    ]
-    meta_high = [
-        has_omdb[i] and pd.notna(metascore.iloc[i]) and metascore.iloc[i] >= 80
-        for i in range(n_filmes)
-    ]
-    imdb_low = [
-        has_omdb[i] and pd.notna(imdb.iloc[i]) and imdb.iloc[i] < 6
-        for i in range(n_filmes)
-    ]
-    imdb_high = [
-        has_omdb[i] and pd.notna(imdb.iloc[i]) and imdb.iloc[i] >= 8
-        for i in range(n_filmes)
-    ]
-    summarize_group("Metascore < 40", meta_low, outcomes)
-    summarize_group("Metascore >= 80", meta_high, outcomes)
-    summarize_group("IMDb < 6", imdb_low, outcomes)
-    summarize_group("IMDb >= 8", imdb_high, outcomes)
-
-    def p3_statistic(indices: Sequence[int]) -> float | None:
-        meta_gap_high = rate(indices, meta_high, outcomes)
-        meta_gap_low = rate(indices, meta_low, outcomes)
-        imdb_gap_high = rate(indices, imdb_high, outcomes)
-        imdb_gap_low = rate(indices, imdb_low, outcomes)
-        rates = (meta_gap_high, meta_gap_low, imdb_gap_high, imdb_gap_low)
-        if any(value is None for value in rates):
-            return None
-        return (meta_gap_high - meta_gap_low) - (imdb_gap_high - imdb_gap_low)
-
-    run_test(
-        "P3 — vantagem do Metascore sobre o IMDb nas diferenças extremas",
-        p3_statistic,
-        MINIMO_P3,
-        "3 p.p. é metade, arredondada, da vantagem exploratória de 6,3 p.p.",
-        n_filmes,
-        rng,
-    )
+    avaliar_guardada(heldout, seed=SEED, verbose=True)
 
 
 if __name__ == "__main__":
