@@ -32,7 +32,7 @@ ALPHA = 0.05
 # os resultados da parte guardada. São margens práticas, não estimativas.
 # P1: 20 p.p. mantém uma diferença grande frente aos 26,3 p.p. exploratórios.
 MINIMO_P1 = 0.20
-# P2a: 12 p.p. é metade, arredondada, dos 23,6 p.p. entre Q4 e Q2.
+# P2a: margem formal de 12 p.p., mantida para o snapshot adotado.
 MINIMO_P2A = 0.12
 # P2b: 10 p.p. representa dez indicações adicionais por 100 filmes.
 MINIMO_P2B = 0.10
@@ -258,23 +258,23 @@ def avaliar_guardada(
             "P2a — indicação ao Oscar: orçamento Q4 menos Q2",
             difference_of_rates(q4, q2, outcomes),
             MINIMO_P2A,
-            "12 p.p. é metade, arredondada, da diferença exploratória de 23,6 p.p.",
+            "12 p.p. é a margem formal mantida sem recalibração no snapshot adotado.",
             n_filmes,
             rng,
         )
     )
 
-    franchise = [has_omdb[i] and franchise_raw[i] for i in range(n_filmes)]
-    not_franchise = [has_omdb[i] and not franchise_raw[i] for i in range(n_filmes)]
+    q4_franchise = [q4[i] and franchise_raw[i] for i in range(n_filmes)]
+    q4_not_franchise = [q4[i] and not franchise_raw[i] for i in range(n_filmes)]
     if verbose:
-        summarize_group("Franquia (com OMDB)", franchise, outcomes)
-        summarize_group("Fora de franquia (com OMDB)", not_franchise, outcomes)
+        summarize_group("Franquia no orçamento Q4", q4_franchise, outcomes)
+        summarize_group("Não franquia no orçamento Q4", q4_not_franchise, outcomes)
     resultados.append(
         run_test(
-            "P2b — indicação ao Oscar: franquia menos fora de franquia (com OMDB)",
-            difference_of_rates(franchise, not_franchise, outcomes),
+            "P2b — indicação ao Oscar: franquia menos não franquia no Q4",
+            difference_of_rates(q4_franchise, q4_not_franchise, outcomes),
             MINIMO_P2B,
-            "10 p.p. equivale a dez indicações adicionais por 100 filmes e evita decidir por uma diferença trivial.",
+            "10 p.p. é a diferença mínima de interesse entre franquias e não franquias dentro do Q4.",
             n_filmes,
             rng,
         )
@@ -384,8 +384,8 @@ def main() -> None:
         "da exploração."
     )
     print(
-        "  P2a: 12 p.p. — metade arredondada da diferença exploratória "
-        "de 23,6 p.p."
+        "  P2a: 12 p.p. — margem formal mantida sem recalibração "
+        "no snapshot adotado."
     )
     print("  P2b: 10 p.p. — dez indicações adicionais por 100 filmes.")
     print("  P3: 3 p.p. — metade arredondada da vantagem exploratória de 6,3 p.p.")
