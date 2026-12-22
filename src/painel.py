@@ -1,22 +1,7 @@
-"""
-painel.py: grava painel/visoes.js com os números do painel.
+"""Gera painel/visoes.js a partir do catálogo de métricas.
 
 Uso:
     uv run python src/painel.py
-
-Todo número vem de catalogo.consulta(); este arquivo não tem fórmula própria.
-O relatório (analises/relatorio.qmd) lê o mesmo visoes.js e confere os cards da
-Visão geral contra o catálogo, por isso o texto de cada valor usa o mesmo
-formato dele.
-
-Abas:
-    visao_geral  5 métricas do ano, cada uma comparada ao ano anterior
-    evolucao     taxa de indicação, volume e Metascore por ano
-    origem       taxa de indicação por origem da coleta
-    critica      taxa de indicação por faixa de Metascore e de nota IMDb
-    genero       taxa de indicação por gênero e Drama x Comédia por origem
-    orcamento    taxa de indicação por quartil de orçamento e franquia
-Só entram anos da exploração (até ANO); a parte guardada (2023+) fica fora.
 """
 
 from __future__ import annotations
@@ -31,244 +16,246 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.chdir(ROOT)
+
 import catalogo  # noqa: E402
 
-ANO, ANTERIOR, PRIMEIRO_ANO = 2022, 2021, 2000
 SAIDA = ROOT / "painel" / "visoes.js"
 
+INDICADORES_NUCLEO = [
+    ("roi_mediano", "ROI bruto mediano"),
+    ("roi_iqr", "Dispersão do ROI bruto (IQR)"),
+    ("n_roi_validos", "Filmes com ROI bruto calculável"),
+    ("retorno_bruto_por_orcamento", "Retorno bruto ponderado"),
+    ("orcamento_mediano", "Orçamento mediano"),
+]
 
-def br(x, d=1):
-    return f"{x:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def brs(x, d=1):
-    return ("+" if x >= 0 else "-") + br(abs(x), d)
-
-
-# (id no catálogo, título do card, formato do valor, unidade da variação)
-CARDS = [
-    ("taxa_oscar_indicacao", f"Taxa de indicação ao Oscar ({ANO})",
-     lambda v: f"{v * 100:.1f}".replace(".", ",") + "%", "p.p."),
-    ("n_oscar_indicacao", f"Filmes indicados ao Oscar ({ANO})",
-     lambda v: f"{int(round(v)):,}".replace(",", "."), "%"),
-    ("num_filmes", f"Filmes analisados no ano ({ANO})",
-     lambda v: f"{int(round(v)):,}".replace(",", "."), "%"),
-    ("orcamento_mediano", f"Orçamento mediano ({ANO})",
-     lambda v: f"US$ {v / 1e6:.1f}".replace(".", ",") + " mi", "%"),
-    ("metascore_medio", f"Metascore médio da crítica ({ANO})",
-     lambda v: f"{v:.1f}".replace(".", ","), "%"),
+# Mantém o formato consumido pelo relatório existente; todos os valores são
+# consultados no catálogo e a comparação cobre dois anos da exploração.
+CARDS_RELATORIO = [
+    ("taxa_oscar_indicacao", f"Taxa de indicação ao Oscar (2022)", "percentual"),
+    ("n_oscar_indicacao", "Filmes indicados ao Oscar (2022)", "inteiro"),
+    ("num_filmes", "Filmes analisados no ano (2022)", "inteiro"),
+    ("orcamento_mediano", "Orçamento mediano (2022)", "orcamento"),
+    ("metascore_medio", "Metascore médio da crítica (2022)", "decimal"),
 ]
 
 
-def num(x):
-    x = float(x)
-    return None if math.isnan(x) else round(x, 6)
+def _json_value(value):
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if hasattr(value, "item"):
+        value = value.item()
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    return value
 
 
-def valores_ano(ano: int) -> dict[str, float]:
-    linha = catalogo.consulta(
-        metricas=[c[0] for c in CARDS], agrupamento=["ano"], recorte=f"ano = {ano}"
-    ).iloc[0]
-    return {c[0]: float(linha[c[0]]) for c in CARDS}
+def _registros(dataframe):
+    return [
+        {chave: _json_value(valor) for chave, valor in linha.items()}
+        for linha in dataframe.to_dict(orient="records")
+    ]
 
 
-def visao_geral() -> dict:
-    atual, antes = valores_ano(ANO), valores_ano(ANTERIOR)
+def _valor_metrica(nome):
+    return _json_value(catalogo.consulta(nome))
+
+
+def _formatar_relatorio(valor, formato):
+    if formato == "percentual":
+        return f"{valor * 100:.1f}".replace(".", ",") + "%"
+    if formato == "inteiro":
+        return f"{int(round(valor)):,}".replace(",", ".")
+    if formato == "orcamento":
+        return f"US$ {valor / 1e6:.1f}".replace(".", ",") + " mi"
+    return f"{valor:.1f}".replace(".", ",")
+
+
+def _visao_geral_relatorio():
+    metricas = [item[0] for item in CARDS_RELATORIO]
+
+    def valores_ano(ano):
+        linha = catalogo.consulta(metricas, ["ano"], f"ano = {ano}")
+        if linha.empty:
+            raise ValueError(f"Não há métricas da exploração para o ano {ano}.")
+        return {nome: float(linha.iloc[0][nome]) for nome in metricas}
+
+    atual, anterior = valores_ano(2022), valores_ano(2021)
     cards = []
-    for cid, titulo, fmt, unidade in CARDS:
-        if unidade == "p.p.":
-            delta = (atual[cid] - antes[cid]) * 100
-        else:
-            delta = (atual[cid] / antes[cid] - 1) * 100
+    for nome, titulo, formato in CARDS_RELATORIO:
+        variacao, unidade = catalogo.variacao_anual(
+            nome, atual[nome], anterior[nome]
+        )
+        prefixo = "+" if variacao >= 0 else "-"
+        variacao_texto = f"{prefixo}{abs(variacao):.1f}".replace(".", ",")
+        variacao_formatada = (
+            f"{variacao_texto} {unidade}"
+            if unidade == "p.p."
+            else f"{variacao_texto}{unidade}"
+        )
         cards.append(
             {
-                "id": cid,
+                "id": nome,
                 "titulo": titulo,
-                "valor": fmt(atual[cid]),
-                "anterior": fmt(antes[cid]),
-                "variacao": f"{brs(delta)} {unidade}" if unidade == "p.p." else f"{brs(delta)}%",
-                "sobe": delta >= 0,
+                "valor": _formatar_relatorio(atual[nome], formato),
+                "anterior": _formatar_relatorio(anterior[nome], formato),
+                "variacao": variacao_formatada,
+                "sobe": variacao >= 0,
             }
         )
     taxa = cards[0]
     return {
         "titulo": (
-            f"Em {ANO}, {taxa['valor']} dos filmes analisados foram indicados ao Oscar, "
-            f"{taxa['variacao']} sobre {ANTERIOR}"
+            f"Em 2022, {taxa['valor']} dos filmes analisados foram indicados ao Oscar, "
+            f"{taxa['variacao']} sobre 2021"
         ),
-        "ano": ANO,
-        "ano_anterior": ANTERIOR,
+        "ano": 2022,
+        "ano_anterior": 2021,
         "cards": cards,
     }
 
 
-def evolucao() -> dict:
-    df = catalogo.consulta(
-        metricas=["taxa_oscar_indicacao", "n_oscar_indicacao", "num_filmes", "metascore_medio"],
-        agrupamento=["ano"],
+def _definicoes(metricas):
+    campos = (
+        "rotulo",
+        "fato",
+        "formula",
+        "filtro",
+        "unidade",
+        "kpi",
+        "tipo",
+        "ramo_arvore",
+        "tratamento_nulos",
+        "tratamento_zeros",
+        "restricao_soma",
+        "objetivo",
+        "observacao",
     )
-    df["ano"] = df["ano"].astype(int)
-    df = df[(df["ano"] >= PRIMEIRO_ANO) & (df["ano"] <= ANO)].sort_values("ano")
-    anos = df["ano"].tolist()
-    taxa = [num(v) for v in df["taxa_oscar_indicacao"]]
-    validos = [(t, a) for t, a in zip(taxa, anos) if t is not None]
-    pico_t, pico_a = max(validos)
-    piso_t, piso_a = min(validos)
     return {
-        "titulo": (
-            f"A taxa anual de indicação oscilou entre {br(piso_t * 100)}% ({piso_a}) "
-            f"e {br(pico_t * 100)}% ({pico_a})"
-        ),
-        "anos": anos,
-        "taxa": taxa,
-        "indicados": [num(v) for v in df["n_oscar_indicacao"]],
-        "filmes": [num(v) for v in df["num_filmes"]],
-        "metascore": [num(v) for v in df["metascore_medio"]],
-    }
-
-
-def origem() -> dict:
-    df = catalogo.consulta(
-        metricas=["n_base_oscar", "n_oscar_indicacao", "taxa_oscar_indicacao"],
-        agrupamento=["origem_coleta"],
-    ).set_index("origem_coleta")
-    linhas = [
-        {
-            "origem": nome,
-            "filmes": int(round(r["n_base_oscar"])),
-            "indicados": int(round(r["n_oscar_indicacao"])),
-            "taxa": num(r["taxa_oscar_indicacao"]),
-        }
-        for nome, r in df.iterrows()
-    ]
-    taxas = {l["origem"]: l["taxa"] for l in linhas}
-    razao = taxas["legado_popularidade"] / taxas["universo_por_mes"]
-    return {
-        "titulo": (
-            f"Filmes coletados por popularidade foram indicados {br(razao)} vezes mais "
-            f"que os da amostra mensal"
-        ),
-        "linhas": linhas,
-    }
-
-N_MIN_GENERO = 20  # gêneros com menos pares filme-gênero ficam fora do gráfico
-N_MIN_CELULA = 10  # células com menos filmes ficam marcadas como "poucos"
-
-
-def pp(x, d=1):
-    return f"{brs(x * 100, d)} p.p."
-
-
-def critica() -> dict:
-    blocos = {}
-    for chave, dim in (("metascore", "faixa_metascore"), ("imdb", "faixa_imdb")):
-        df = catalogo.consulta(
-            ["taxa_oscar_indicacao", "n_base_oscar"], [dim], recorte=f"{dim} IS NOT NULL"
+        nome: {campo: metrica[campo] for campo in campos}
+        for nome, metrica in (
+            (nome, catalogo.CATALOGO["metricas"][nome]) for nome in metricas
         )
-        blocos[chave] = [
-            {"faixa": str(r[dim]).split(". ", 1)[1], "taxa": num(r["taxa_oscar_indicacao"]),
-             "n": int(r["n_base_oscar"])}
-            for _, r in df.iterrows()
-        ]
-    m = blocos["metascore"]
-    return {
-        "titulo": (
-            f"Na exploração, filmes com Metascore 80 ou mais foram indicados em "
-            f"{br(m[-1]['taxa'] * 100)}%, contra {br(m[0]['taxa'] * 100)}% abaixo de 40 "
-            f"({pp(m[-1]['taxa'] - m[0]['taxa'])})"
-        ),
-        **blocos,
     }
 
 
-def genero() -> dict:
-    df = catalogo.consulta(
-        ["taxa_oscar_indicacao_genero", "n_base_oscar_genero"], ["genero_nome"]
-    )
-    df = df[df["n_base_oscar_genero"] >= N_MIN_GENERO].sort_values(
-        "taxa_oscar_indicacao_genero", ascending=False
-    )
-    linhas = [
-        {"genero": r["genero_nome"], "taxa": num(r["taxa_oscar_indicacao_genero"]),
-         "n": int(r["n_base_oscar_genero"])}
-        for _, r in df.iterrows()
+def construir_dados():
+    catalogo.conferir(verbose=False)
+    ids_metricas = [nome for nome, _ in INDICADORES_NUCLEO] + [
+        "roi_mediano_genero",
+        "roi_iqr_genero",
+        "n_roi_validos",
+        "retorno_bruto_por_orcamento",
+        "orcamento_mediano",
+        "duracao_mediana_genero",
+        "duracao_iqr_genero",
+        "n_duracao_genero",
+        "n_filmes_janela_lancamento",
+        "n_base_oscar",
+        "taxa_oscar_indicacao_janela",
+        "n_critica_publico_validos",
+        "correlacao_critica_publico",
+        "roi_mediano_guardada_q4",
+        "roi_iqr_guardada_q4",
     ]
-    t = {l["genero"]: l["taxa"] for l in linhas}
-    par = catalogo.consulta(
-        ["taxa_oscar_indicacao_genero", "n_base_oscar_genero"],
-        ["genero_nome", "origem_coleta"],
-        recorte="genero_nome IN ('Drama', 'Comédia')",
-    )
-    por_origem = []
-    for o in sorted(par["origem_coleta"].unique()):
-        s = par[par["origem_coleta"] == o].set_index("genero_nome")
-        dr, co = s.loc["Drama"], s.loc["Comédia"]
-        por_origem.append({
-            "origem": o,
-            "drama": num(dr["taxa_oscar_indicacao_genero"]), "n_drama": int(dr["n_base_oscar_genero"]),
-            "comedia": num(co["taxa_oscar_indicacao_genero"]), "n_comedia": int(co["n_base_oscar_genero"]),
-            "dif": num(dr["taxa_oscar_indicacao_genero"] - co["taxa_oscar_indicacao_genero"]),
-        })
-    return {
-        "titulo": (
-            f"Drama ({br(t['Drama'] * 100)}%) tem cerca do dobro da taxa da Comédia "
-            f"({br(t['Comédia'] * 100)}%), mas a diferença em p.p. muda com a coleta"
-        ),
-        "linhas": linhas,
-        "drama_comedia_por_origem": por_origem,
-    }
-
-
-def orcamento() -> dict:
-    df = catalogo.consulta(
-        ["taxa_oscar_indicacao", "n_base_oscar"], ["faixa_orcamento", "tem_franquia"],
-        recorte="faixa_orcamento IS NOT NULL",
-    )
-    geral = catalogo.consulta(
-        ["taxa_oscar_indicacao", "n_base_oscar"], ["faixa_orcamento"],
-        recorte="faixa_orcamento IS NOT NULL",
-    ).set_index("faixa_orcamento")
-    faixas = sorted(geral.index)
-    porfaixa = [
+    valores_nucleo = [
         {
-            "faixa": f, "taxa": num(geral.loc[f, "taxa_oscar_indicacao"]),
-            "n": int(geral.loc[f, "n_base_oscar"]),
-            "franquia": {
-                ("sim" if fr else "nao"): {
-                    "taxa": num(r["taxa_oscar_indicacao"]), "n": int(r["n_base_oscar"]),
-                    "poucos": bool(r["n_base_oscar"] < N_MIN_CELULA),
-                }
-                for fr, r in ((r["tem_franquia"], r) for _, r in df[df["faixa_orcamento"] == f].iterrows())
-            },
+            "id": nome,
+            "titulo": rotulo,
+            "valor": _valor_metrica(nome),
+            "definicao": _definicoes([nome])[nome],
         }
-        for f in faixas
+        for nome, rotulo in INDICADORES_NUCLEO
     ]
-    dif = geral.loc[faixas[-1], "taxa_oscar_indicacao"] - geral.loc[faixas[0], "taxa_oscar_indicacao"]
+
+    roi_genero = catalogo.consulta(
+        ["roi_mediano_genero", "roi_iqr_genero"], ["genero_nome"]
+    ).sort_values("roi_mediano_genero", ascending=False)
+    quartis = catalogo.consulta(
+        ["n_roi_validos", "roi_mediano", "retorno_bruto_por_orcamento"],
+        ["faixa_orcamento"],
+        "faixa_orcamento IS NOT NULL AND roi_bruto IS NOT NULL",
+    )
+    marginal = catalogo.consulta_retorno_marginal("exploracao")
+    marginal_guardada = catalogo.consulta_retorno_marginal("guardada")
+    q4_guardada = next(
+        linha
+        for linha in _registros(marginal_guardada)
+        if linha["faixa_orcamento"] == "Q4"
+    )
+    resumo_q4 = catalogo.consulta(
+        ["roi_mediano_guardada_q4", "roi_iqr_guardada_q4"]
+    ).iloc[0]
+    q4_guardada.update(
+        {
+            "roi_mediano": _json_value(resumo_q4["roi_mediano_guardada_q4"]),
+            "roi_iqr": _json_value(resumo_q4["roi_iqr_guardada_q4"]),
+        }
+    )
+
+    duracao = catalogo.consulta(
+        ["duracao_mediana_genero", "duracao_iqr_genero", "n_duracao_genero"],
+        ["genero_nome"],
+    ).sort_values("duracao_mediana_genero", ascending=False)
+    faixas_duracao = catalogo.consulta(
+        ["n_duracao_genero"],
+        ["genero_nome", "faixa_duracao"],
+        "faixa_duracao IS NOT NULL",
+    )
+    janelas = catalogo.consulta(
+        [
+            "n_filmes_janela_lancamento",
+            "n_base_oscar",
+            "taxa_oscar_indicacao_janela",
+        ],
+        ["janela_lancamento"],
+    )
+    critica_publico = catalogo.consulta(
+        ["n_critica_publico_validos", "correlacao_critica_publico"]
+    ).iloc[0]
+
+    definicoes = _definicoes(ids_metricas)
     return {
-        "titulo": (
-            f"Na exploração, o maior quartil de orçamento tem {pp(dif)} sobre o menor, "
-            f"mas parte disso vem da coleta e a parte guardada não decidiu"
+        "gerado_em": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "snapshot": dict(catalogo.SNAPSHOT_REFERENCIA),
+        "visao_geral": _visao_geral_relatorio(),
+        "indicadores_nucleo": valores_nucleo,
+        "roi_por_genero": _registros(roi_genero),
+        "quartis_orcamento": _registros(quartis),
+        "retorno_marginal": _registros(marginal),
+        "q4_guardada": q4_guardada,
+        "duracao_por_genero": _registros(duracao),
+        "faixas_duracao": _registros(faixas_duracao),
+        "janelas_lancamento": _registros(janelas),
+        "critica_publico": {
+            "n_validos": _json_value(critica_publico["n_critica_publico_validos"]),
+            "correlacao": _json_value(critica_publico["correlacao_critica_publico"]),
+        },
+        "definicoes": definicoes,
+        "definicao_retorno_marginal": dict(
+            catalogo.CATALOGO["consultas_especiais"]["retorno_marginal"]
         ),
-        "faixas": porfaixa,
+        "dimensoes": {
+            nome: dict(catalogo.CATALOGO["dimensoes"][nome])
+            for nome in ("faixa_orcamento", "faixa_duracao", "janela_lancamento")
+        },
+        "arvore_problemas": dict(catalogo.CATALOGO["arvore_problemas"]),
     }
 
 
 def main() -> None:
-    dados = {
-        "gerado_em": datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "visao_geral": visao_geral(),
-        "evolucao": evolucao(),
-        "origem": origem(),
-        "critica": critica(),
-        "genero": genero(),
-        "orcamento": orcamento(),
-    }
+    dados = construir_dados()
     SAIDA.parent.mkdir(parents=True, exist_ok=True)
     SAIDA.write_text(
-        "window.DADOS_PAINEL = " + json.dumps(dados, ensure_ascii=False, indent=1) + ";\n",
+        "window.DADOS_PAINEL = "
+        + json.dumps(dados, ensure_ascii=False, indent=1, allow_nan=False)
+        + ";\n",
         encoding="utf-8",
     )
-    print(f"Gravado {SAIDA} ({len(dados['visao_geral']['cards'])} cards na Visão geral e 6 abas).")
+    print(
+        f"Gravado {SAIDA}: 5 indicadores do núcleo, snapshot "
+        f"{dados['snapshot']['data']} ({dados['snapshot']['trusted']} trusted)."
+    )
 
 
 if __name__ == "__main__":

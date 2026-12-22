@@ -6,7 +6,7 @@ author:
     affiliation: "Matrícula: 20231SI0005"
   - name: "Akilan Henderson Ribeiro Gomes"
     affiliation: "Matrícula: 20222SI0024"
-date: "2026-12-10"
+date: "2026-12-19"
 lang: pt-BR
 engine: jupyter
 format:
@@ -36,7 +36,6 @@ sinais prévios de reconhecimento pela Academia (Oscar).
 #| output: false
 import json
 import math
-import random
 import sys
 from pathlib import Path
 
@@ -48,17 +47,9 @@ from IPython.display import Markdown, display
 sys.path.insert(0, "src")
 import catalogo  # noqa: E402
 from analise import (  # noqa: E402
-    ALPHA,
-    MINIMO_P1,
-    MINIMO_P2A,
-    MINIMO_P2B,
-    MINIMO_P3,
     N_BOOTSTRAP,
     SEED,
-    assign_budget_quartiles,
-    difference_of_rates,
-    percentile,
-    rate,
+    avaliar_guardada,
 )
 from parametros import DATA_CORTE  # noqa: E402
 
@@ -191,118 +182,74 @@ guard_origem = dict(con.sql("SELECT origem_coleta, COUNT(*) FROM guardada GROUP 
 n_expl = sum(expl_origem.values())
 n_guard = sum(guard_origem.values())
 n_expl_omdb = n_leg + n_uni
+n_trusted = int(con.sql("SELECT COUNT(*) FROM trusted").fetchone()[0])
+n_universo_snapshot = 725
+n_quarentena_snapshot = 2
+meses_cobertos_snapshot = 71
+meses_configurados_snapshot = 300
+
+if (n_trusted, n_expl, n_guard) != (723, 617, 106):
+    raise ValueError(
+        "Os arquivos trusted não correspondem ao snapshot congelado de "
+        "19/12/2026 (esperado: 723 trusted, 617 exploração, 106 guardada)."
+    )
 
 ex = con.sql("SELECT * FROM exploracao_omdb").df().reset_index(drop=True)
-ex["indicado"] = ex["teve_oscar_indicacao"].astype(int)
+```
+
+```{python}
+#| label: snapshot-adotado
+texto(
+    f"**Snapshot adotado — Opção A (19/12/2026).** O universo local tem "
+    f"{inteiro(n_universo_snapshot)} filmes; {inteiro(n_quarentena_snapshot)} "
+    f"ficaram em quarentena e {inteiro(n_trusted)} compõem a trusted e a "
+    f"`fato_filme`: {inteiro(n_expl)} na exploração e {inteiro(n_guard)} na "
+    f"parte guardada. A coleta cobre {meses_cobertos_snapshot}/"
+    f"{meses_configurados_snapshot} meses configurados; resultados por janela "
+    f"temporal são condicionais e não representam cobertura completa."
+)
 ```
 
 ```{python}
 #| label: analise-guardada
 #| output: false
-# Mesmo protocolo de src/analise.py, calculado uma vez aqui para que o texto
-# de abertura, a tabela de vereditos e o fim do relatório leiam o mesmo resultado.
-heldout = con.sql("SELECT * FROM guardada").df().reset_index(drop=True)
+# A tabela do relatório consome a mesma implementação usada pelo script oficial.
+trusted_analise = pd.read_parquet(trusted_path)
+datas_analise = pd.to_datetime(trusted_analise["data_lancamento"], errors="coerce")
+heldout_mask = datas_analise.notna() & datas_analise.ge(pd.Timestamp(DATA_CORTE))
+heldout = trusted_analise.loc[heldout_mask].copy().reset_index(drop=True)
 n_filmes = len(heldout)
 outcomes = heldout["teve_oscar_indicacao"].astype(bool).tolist()
 has_omdb = heldout["tem_dado_omdb"].astype(bool).tolist()
 n_indicados_guardada = sum(o and h for o, h in zip(outcomes, has_omdb))
-rng = random.Random(SEED)
-
-
-def avaliar_hipotese(chave, nome, stat_fn, minimo):
-    obs = stat_fn(range(n_filmes))
-    samples = []
-    for _ in range(N_BOOTSTRAP):
-        idx = [rng.randrange(n_filmes) for _ in range(n_filmes)]
-        est = stat_fn(idx)
-        if est is not None and math.isfinite(est):
-            samples.append(est)
-    samples.sort()
-    ci_low = percentile(samples, ALPHA / 2)
-    ci_high = percentile(samples, 1 - ALPHA / 2)
-    centered_null = [s - obs + minimo for s in samples]
-    p_val = (sum(v >= obs for v in centered_null) + 1) / (len(centered_null) + 1)
-    if ci_low > minimo:
-        verdict = "Confirmada"
-    elif ci_high < minimo:
-        verdict = "Não confirmada"
-    else:
-        verdict = "Os dados não decidem"
-    return {
-        "chave": chave,
-        "nome": nome,
-        "minimo": minimo,
-        "obs": obs,
-        "lo": ci_low,
-        "hi": ci_high,
-        "p": p_val,
-        "veredito": verdict,
-    }
-
-
-genres = [
-    {p.strip() for p in val.split(";") if p.strip()} if isinstance(val, str) else set()
-    for val in heldout["generos"]
-]
-drama = [has_omdb[i] and "Drama" in genres[i] for i in range(n_filmes)]
-comedy = [has_omdb[i] and "Comédia" in genres[i] for i in range(n_filmes)]
-
-budget_eligible = [
-    has_omdb[i] and pd.notna(heldout.at[i, "orcamento"]) for i in range(n_filmes)
-]
-quartiles = assign_budget_quartiles(heldout, budget_eligible)
-q2 = [q == 2 for q in quartiles]
-q4 = [q == 4 for q in quartiles]
-
-# Franquia e original só valem para filmes com dado no OMDb: sem ele o desfecho
-# é falso por falta de informação, e não por falta de indicação.
-tem_franquia = heldout["tem_franquia"].astype(bool).tolist()
-franchise = [has_omdb[i] and tem_franquia[i] for i in range(n_filmes)]
-not_franchise = [has_omdb[i] and not tem_franquia[i] for i in range(n_filmes)]
-
-
-def faixa(coluna, teste):
-    return [
-        has_omdb[i]
-        and pd.notna(heldout.at[i, coluna])
-        and teste(heldout.at[i, coluna])
-        for i in range(n_filmes)
-    ]
-
-
-meta_low = faixa("metascore", lambda v: v < 40)
-meta_high = faixa("metascore", lambda v: v >= 80)
-imdb_low = faixa("nota_imdb", lambda v: v < 6)
-imdb_high = faixa("nota_imdb", lambda v: v >= 8)
-
-
-def p3_stat(indices):
-    vals = (
-        rate(indices, meta_high, outcomes),
-        rate(indices, meta_low, outcomes),
-        rate(indices, imdb_high, outcomes),
-        rate(indices, imdb_low, outcomes),
+rotulos_hipoteses = {
+    "P1": "P1: Drama vs. Comédia",
+    "P2a": "P2a: Orçamento Q4 vs. Q2",
+    "P2b": "P2b: Franquia vs. não franquia no Q4",
+    "P3": "P3: Amplitude Metascore vs. IMDb",
+}
+rotulos_vereditos = {
+    "confirmada": "Confirmada",
+    "não confirmada": "Não confirmada",
+    "os dados não decidem": "Os dados não decidem",
+}
+resultados = []
+for resultado in avaliar_guardada(heldout, seed=SEED, verbose=False).to_dict(
+    orient="records"
+):
+    chave = resultado["hipotese"].split(" — ", maxsplit=1)[0]
+    resultados.append(
+        {
+            "chave": chave,
+            "nome": rotulos_hipoteses[chave],
+            "minimo": resultado["limiar_minimo"],
+            "obs": resultado["diferenca_obs"],
+            "lo": resultado["ic_inferior"],
+            "hi": resultado["ic_superior"],
+            "p": resultado["p_valor"],
+            "veredito": rotulos_vereditos[resultado["veredito"]],
+        }
     )
-    if any(v is None for v in vals):
-        return None
-    return (vals[0] - vals[1]) - (vals[2] - vals[3])
-
-
-resultados = [
-    avaliar_hipotese(
-        "P1", "P1: Drama vs. Comédia", difference_of_rates(drama, comedy, outcomes), MINIMO_P1
-    ),
-    avaliar_hipotese(
-        "P2a", "P2a: Orçamento Q4 vs. Q2", difference_of_rates(q4, q2, outcomes), MINIMO_P2A
-    ),
-    avaliar_hipotese(
-        "P2b",
-        "P2b: Franquia vs. Original",
-        difference_of_rates(franchise, not_franchise, outcomes),
-        MINIMO_P2B,
-    ),
-    avaliar_hipotese("P3", "P3: Amplitude Metascore vs. IMDb", p3_stat, MINIMO_P3),
-]
 
 cont = pd.Series([r["veredito"] for r in resultados]).value_counts()
 todas_indecisas = int(cont.get("Os dados não decidem", 0)) == len(resultados)
@@ -332,10 +279,11 @@ if abaixo:
     elif invertidas:
         frase_pontos += f" (com sinal invertido em {lista(invertidas)})"
 frase_pontos += "."
+p2b_resultado = next(r for r in resultados if r["chave"] == "P2b")
 guard_leg = guard_origem.get(LEG, 0)
 ```
 
-## Começo — na coleta por popularidade, a taxa de indicação é 9 vezes a da mensal
+## Começo — na coleta por popularidade, a taxa de indicação é cerca de 8,0 vezes a da mensal
 
 ```{python}
 #| label: ideia-principal
@@ -358,15 +306,13 @@ texto(
 texto(
     f"**Funil e composição desta execução.** O `transform.py` aplica o contrato "
     f"de qualidade ao universo fechado de filmes lançados entre 2000 e 2024 com "
-    f"pelo menos 100 votos no TMDB, deduplicados por `tmdb_id` e sem registros "
-    f"retidos em quarentena. O corte temporal (`DATA_CORTE = {DATA_CORTE}`) "
+    f"pelo menos 100 votos no TMDB, deduplicados por `tmdb_id`; "
+    f"{inteiro(n_quarentena_snapshot)} registros do universo ficaram em "
+    f"quarentena. O corte temporal (`DATA_CORTE = {DATA_CORTE}`) "
     f"separa a base trusted em duas partições:\n\n"
-    f"- **Exploração (2000–2022):** {inteiro(n_expl)} filmes, sendo "
-    f"{inteiro(expl_origem.get(LEG, 0))} de `{LEG}` (coleta inicial por "
-    f"popularidade no TMDB) e {inteiro(expl_origem.get(UNI, 0))} de `{UNI}` "
-    f"(amostragem sistemática mensal). Destes, {inteiro(n_expl_omdb)} têm dado "
-    f"no OMDb ({inteiro(n_leg)} + {inteiro(n_uni)}) e são a base de todas as "
-    f"taxas de indicação.\n"
+    f"- **Exploração (2000–2022):** {inteiro(n_expl)} filmes. A análise de "
+    f"origem compara as taxas apenas entre registros com dado válido no OMDb; "
+    f"{inteiro(n_expl_omdb)} filmes compõem essa base de taxas.\n"
     f"- **Parte guardada (2023–2024):** {inteiro(n_guard)} filmes lançados a "
     f"partir de {DATA_CORTE}, mantidos isolados durante toda a exploração e "
     f"modelagem do catálogo e consultados apenas na validação estatística final."
@@ -392,7 +338,7 @@ resumo_base = con.sql(
     '''
 ).df()
 mostrar(
-    resumo_base.rename(
+    resumo_base.loc[resumo_base["origem"] == "Total"].rename(
         columns={
             "origem": "Origem da coleta",
             "exploracao": "Exploração (2000–2022)",
@@ -405,6 +351,9 @@ mostrar(
 
 ## Meio — a origem da coleta explica boa parte das diferenças; a crítica é a pista mais forte, ainda por confirmar
 
+O recorte de Oscar e de origem da coleta contextualiza a seleção dos títulos;
+ele não substitui a matriz principal de métricas do catálogo e do painel.
+
 ### Filmes populares inflam a taxa base de indicação
 
 Ao incorporar a coleta mensal (`universo_por_mes`) junto à amostra inicial de
@@ -416,27 +365,22 @@ a probabilidade base de premiação.
 ```{python}
 #| label: taxa-por-coleta
 tab_coleta = coleta_cat.reset_index().rename(
-    columns={
-        "origem_coleta": "Origem da coleta",
-        "n_base_oscar": "Filmes com OMDb",
-        "n_oscar_indicacao": "Indicados ou vencedores",
-    }
+    columns={"origem_coleta": "Origem da coleta"}
 )
 tab_coleta["Taxa (%)"] = tab_coleta["taxa_oscar_indicacao"].map(lambda v: pct(float(v)))
 mostrar(
-    tab_coleta[["Origem da coleta", "Filmes com OMDb", "Indicados ou vencedores", "Taxa (%)"]]
+    tab_coleta[["Origem da coleta", "Taxa (%)"]]
 )
 
 fig, ax = plt.subplots(figsize=(6.4, 3.1))
 rotulos = [LEG, UNI]
 taxas = [taxa_leg * 100, taxa_uni * 100]
-ns = [n_leg, n_uni]
 barras = ax.bar(rotulos, taxas, color=[DESTAQUE, NEUTRO], width=0.55)
-for barra, t, n in zip(barras, taxas, ns):
+for barra, t in zip(barras, taxas):
     ax.text(
         barra.get_x() + barra.get_width() / 2,
         t + 1,
-        f"{br(t)}% (n={inteiro(n)})",
+        f"{br(t)}%",
         ha="center",
         fontsize=9,
     )
@@ -458,27 +402,48 @@ plt.close(fig)
 Os filmes de `legado_popularidade` concentram os orçamentos altos. Por isso,
 parte do que parece efeito do orçamento é efeito da coleta. A tabela compara o
 menor e o maior quartil de orçamento na base toda e dentro de cada origem.
+Esta comparação é uma análise auxiliar; as contagens e taxas vêm do catálogo,
+e a diferença entre quartis não é um KPI adicional.
 
 ```{python}
 #| label: orcamento-por-origem
-elegivel = [bool(pd.notna(o)) for o in ex["orcamento"]]
-ex["quartil"] = assign_budget_quartiles(ex, elegivel)
-ex["quartil"] = pd.to_numeric(ex["quartil"], errors="coerce")
+metricas_quartis = [
+    "num_filmes",
+    "n_oscar_indicacao",
+    "taxa_oscar_indicacao",
+]
+recorte_quartis = "tem_dado_omdb = 1 AND faixa_orcamento IS NOT NULL"
+quartis_por_origem = catalogo.consulta(
+    metricas_quartis,
+    ["origem_coleta", "faixa_orcamento"],
+    recorte_quartis,
+)
+quartis_base = catalogo.consulta(
+    metricas_quartis,
+    ["faixa_orcamento"],
+    recorte_quartis,
+)
 
 
-def taxa_quartil(d, q):
-    s = d[d["quartil"] == q]
-    return len(s), (s["indicado"].mean() if len(s) else float("nan"))
+def resumo_quartil(dados, q, origem=None):
+    selecionados = dados[dados["faixa_orcamento"] == f"Q{q}"]
+    if origem is not None:
+        selecionados = selecionados[selecionados["origem_coleta"] == origem]
+    if selecionados.empty:
+        return 0, float("nan")
+    linha = selecionados.iloc[0]
+    return int(round(linha["num_filmes"])), float(linha["taxa_oscar_indicacao"])
 
 
 orc_linhas, orc = [], {}
-for nome, d in [
-    ("Base toda", ex),
-    (LEG, ex[ex["origem_coleta"] == LEG]),
-    (UNI, ex[ex["origem_coleta"] == UNI]),
+for nome, origem in [
+    ("Base toda", None),
+    (LEG, LEG),
+    (UNI, UNI),
 ]:
-    n1, t1 = taxa_quartil(d, 1)
-    n4, t4 = taxa_quartil(d, 4)
+    dados = quartis_base if origem is None else quartis_por_origem
+    n1, t1 = resumo_quartil(dados, 1, origem)
+    n4, t4 = resumo_quartil(dados, 4, origem)
     calculavel = n1 >= 10 and n4 >= 10
     orc[nome] = (100 * (t4 - t1)) if calculavel else None
     orc_linhas.append(
@@ -491,9 +456,12 @@ for nome, d in [
     )
 mostrar(pd.DataFrame(orc_linhas))
 
-q1_all, q4_all = ex[ex["quartil"] == 1], ex[ex["quartil"] == 4]
-part_leg_q1 = (q1_all["origem_coleta"] == LEG).mean()
-part_leg_q4 = (q4_all["origem_coleta"] == LEG).mean()
+q1_base, _ = resumo_quartil(quartis_base, 1)
+q4_base, _ = resumo_quartil(quartis_base, 4)
+q1_leg, _ = resumo_quartil(quartis_por_origem, 1, LEG)
+q4_leg, _ = resumo_quartil(quartis_por_origem, 4, LEG)
+part_leg_q1 = q1_leg / q1_base
+part_leg_q4 = q4_leg / q4_base
 texto(
     f"Na base toda, a taxa de indicação vai de Q1 a Q4 com diferença de "
     f"{brs(orc['Base toda'])} p.p. Dentro de `{LEG}`, a diferença é de "
@@ -513,26 +481,24 @@ incluindo vencedores; `teve_oscar_vitoria` identifica separadamente quem
 venceu. Cada ocorrência na ponte filme-gênero representa um par: um filme
 com múltiplos gêneros aparece em mais de uma categoria, e as contagens entre
 gêneros não devem ser somadas como filmes distintos.
+Esta comparação é exploratória e auxiliar; suas contagens e taxas são
+consultadas no catálogo, sem constituir KPIs adicionais.
 
 ```{python}
 #| label: taxa-por-genero
-fg = con.sql(
-    '''
-    SELECT
-        origem_coleta,
-        UNNEST(string_split(generos, ';')) AS genero,
-        CAST(teve_oscar_indicacao AS INTEGER) AS indicado
-    FROM exploracao_omdb
-    WHERE generos IS NOT NULL
-    '''
-).df()
-
-generos = (
-    fg.groupby("genero")
-    .agg(pares_filme_genero=("indicado", "size"), n_indicados_ou_vencedores=("indicado", "sum"))
-    .reset_index()
+metricas_genero = [
+    "n_base_oscar_genero",
+    "n_oscar_indicacao_genero",
+    "taxa_oscar_indicacao_genero",
+]
+generos = catalogo.consulta(
+    metricas_genero,
+    ["genero_nome"],
 )
-generos["taxa_pct"] = 100.0 * generos["n_indicados_ou_vencedores"] / generos["pares_filme_genero"]
+generos["genero"] = generos["genero_nome"]
+generos["pares_filme_genero"] = generos["n_base_oscar_genero"]
+generos["n_indicados_ou_vencedores"] = generos["n_oscar_indicacao_genero"]
+generos["taxa_pct"] = 100 * generos["taxa_oscar_indicacao_genero"]
 generos = generos[generos["pares_filme_genero"] >= 20].sort_values(
     "pares_filme_genero", ascending=False
 )
@@ -571,6 +537,25 @@ fig.tight_layout()
 display(fig)
 plt.close(fig)
 
+generos_por_origem = catalogo.consulta(
+    metricas_genero,
+    ["origem_coleta", "genero_nome"],
+)
+
+
+def resumo_genero(dados, genero, origem=None):
+    grupo = dados[dados["genero_nome"] == genero]
+    if origem is not None:
+        grupo = grupo[grupo["origem_coleta"] == origem]
+    if grupo.empty:
+        return 0, float("nan")
+    linha = grupo.iloc[0]
+    return (
+        int(round(linha["n_base_oscar_genero"])),
+        float(linha["taxa_oscar_indicacao_genero"]),
+    )
+
+
 mostrar(
     top_generos[
         ["genero", "pares_filme_genero", "n_indicados_ou_vencedores", "taxa_pct"]
@@ -589,19 +574,20 @@ mostrar(
 ```{python}
 #| label: drama-comedia-por-origem
 dc_linhas, dc = [], {}
-for nome, d in [
-    ("Base toda", fg),
-    (LEG, fg[fg["origem_coleta"] == LEG]),
-    (UNI, fg[fg["origem_coleta"] == UNI]),
+for nome, origem in [
+    ("Base toda", None),
+    (LEG, LEG),
+    (UNI, UNI),
 ]:
-    sd, sc = d[d["genero"] == "Drama"], d[d["genero"] == "Comédia"]
-    td, tc = sd["indicado"].mean(), sc["indicado"].mean()
+    dados = generos if origem is None else generos_por_origem
+    _, td = resumo_genero(dados, "Drama", origem)
+    _, tc = resumo_genero(dados, "Comédia", origem)
     dc[nome] = {"dif": 100 * (td - tc), "razao": td / tc}
     dc_linhas.append(
         {
             "Recorte": nome,
-            "Drama": f"{pct(td)} (n={len(sd)})",
-            "Comédia": f"{pct(tc)} (n={len(sc)})",
+            "Drama": f"{pct(td)} (n={resumo_genero(dados, 'Drama', origem)[0]})",
+            "Comédia": f"{pct(tc)} (n={resumo_genero(dados, 'Comédia', origem)[0]})",
             "Drama menos Comédia (p.p.)": brs(dc[nome]["dif"]),
             "Razão Drama/Comédia": f"{br(dc[nome]['razao'], 1)} vezes",
         }
@@ -621,43 +607,46 @@ texto(
 
 ### Metascore e IMDb separam os extremos na exploração
 
+Esta comparação é uma análise exploratória auxiliar; as contagens e taxas
+usadas vêm do catálogo e não são KPIs adicionais.
+
 ```{python}
 #| label: extremos-notas
-extremos_notas = con.sql(
-    '''
-    SELECT
-        'Metascore abaixo de 40' AS grupo,
-        COUNT(*) AS filmes,
-        SUM(CAST(teve_oscar_indicacao AS INTEGER)) AS indicados_ou_vencedores,
-        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*) AS taxa_pct
-    FROM exploracao_omdb
-    WHERE metascore < 40
-    UNION ALL
-    SELECT
-        'Metascore 80 ou mais',
-        COUNT(*),
-        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
-        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
-    FROM exploracao_omdb
-    WHERE metascore >= 80
-    UNION ALL
-    SELECT
-        'IMDb abaixo de 6',
-        COUNT(*),
-        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
-        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
-    FROM exploracao_omdb
-    WHERE nota_imdb < 6
-    UNION ALL
-    SELECT
-        'IMDb 8 ou mais',
-        COUNT(*),
-        SUM(CAST(teve_oscar_indicacao AS INTEGER)),
-        100.0 * SUM(CAST(teve_oscar_indicacao AS INTEGER)) / COUNT(*)
-    FROM exploracao_omdb
-    WHERE nota_imdb >= 8
-    '''
-).df()
+metricas_extremos = [
+    "num_filmes",
+    "n_oscar_indicacao",
+    "taxa_oscar_indicacao",
+]
+extremos_meta = catalogo.consulta(
+    metricas_extremos,
+    ["faixa_metascore"],
+    "tem_dado_omdb = 1",
+).set_index("faixa_metascore")
+extremos_imdb = catalogo.consulta(
+    metricas_extremos,
+    ["faixa_imdb"],
+    "tem_dado_omdb = 1",
+).set_index("faixa_imdb")
+
+
+def linha_extremo(rotulo, dados, faixa):
+    linha = dados.loc[faixa]
+    return {
+        "grupo": rotulo,
+        "filmes": int(round(linha["num_filmes"])),
+        "indicados_ou_vencedores": int(round(linha["n_oscar_indicacao"])),
+        "taxa_pct": 100 * float(linha["taxa_oscar_indicacao"]),
+    }
+
+
+extremos_notas = pd.DataFrame(
+    [
+        linha_extremo("Metascore abaixo de 40", extremos_meta, "1. menos de 40"),
+        linha_extremo("Metascore 80 ou mais", extremos_meta, "4. 80 ou mais"),
+        linha_extremo("IMDb abaixo de 6", extremos_imdb, "1. menos de 6"),
+        linha_extremo("IMDb 8 ou mais", extremos_imdb, "4. 8 ou mais"),
+    ]
+)
 e = extremos_notas.set_index("grupo")
 amp_meta = e.loc["Metascore 80 ou mais", "taxa_pct"] - e.loc["Metascore abaixo de 40", "taxa_pct"]
 amp_imdb = e.loc["IMDb 8 ou mais", "taxa_pct"] - e.loc["IMDb abaixo de 6", "taxa_pct"]
@@ -691,18 +680,36 @@ mostrar(
 )
 
 
-def taxas_por_faixa(coluna, cortes, rotulos):
-    d = ex[ex[coluna].notna()].copy()
-    d["faixa"] = pd.cut(d[coluna], bins=cortes, labels=rotulos, right=False)
-    g = d.groupby("faixa", observed=False)["indicado"].agg(["size", "mean"])
-    return g
+def faixas_para_grafico(dados, rotulos):
+    return pd.DataFrame(
+        [
+            {
+                "size": int(round(dados.loc[faixa, "num_filmes"])),
+                "mean": float(dados.loc[faixa, "taxa_oscar_indicacao"]),
+            }
+            for faixa in rotulos
+        ],
+        index=list(rotulos.values()),
+    )
 
 
-meta_faixas = taxas_por_faixa(
-    "metascore", [0, 40, 60, 80, 101], ["menos de 40", "40 a 59", "60 a 79", "80 ou mais"]
+meta_faixas = faixas_para_grafico(
+    extremos_meta,
+    {
+        "1. menos de 40": "menos de 40",
+        "2. 40 a 59": "40 a 59",
+        "3. 60 a 79": "60 a 79",
+        "4. 80 ou mais": "80 ou mais",
+    },
 )
-imdb_faixas = taxas_por_faixa(
-    "nota_imdb", [0, 6, 7, 8, 11], ["menos de 6", "6 a 6,9", "7 a 7,9", "8 ou mais"]
+imdb_faixas = faixas_para_grafico(
+    extremos_imdb,
+    {
+        "1. menos de 6": "menos de 6",
+        "2. 6 a 6,9": "6 a 6,9",
+        "3. 7 a 7,9": "7 a 7,9",
+        "4. 8 ou mais": "8 ou mais",
+    },
 )
 fig, eixos = plt.subplots(1, 2, figsize=(9, 3.3), sharey=True)
 for ax, g, titulo in [
@@ -729,18 +736,36 @@ fig.tight_layout()
 display(fig)
 plt.close(fig)
 
+extremos_meta_origem = catalogo.consulta(
+    metricas_extremos,
+    ["origem_coleta", "faixa_metascore"],
+    "tem_dado_omdb = 1",
+)
+
+
+def resumo_meta_origem(origem, faixa):
+    dados = extremos_meta_origem[
+        (extremos_meta_origem["origem_coleta"] == origem)
+        & (extremos_meta_origem["faixa_metascore"] == faixa)
+    ]
+    if dados.empty:
+        return 0, float("nan")
+    linha = dados.iloc[0]
+    return int(round(linha["num_filmes"])), float(linha["taxa_oscar_indicacao"])
+
+
 origem_linhas, dif_origem = [], {}
-for nome, d in ex.groupby("origem_coleta"):
-    alto = d[d["metascore"] >= 80]
-    baixo = d[d["metascore"] < 40]
-    ok = len(alto) >= 10 and len(baixo) >= 10
-    dif_origem[nome] = 100 * (alto["indicado"].mean() - baixo["indicado"].mean()) if ok else None
+for nome in (LEG, UNI):
+    n_alto, taxa_alto = resumo_meta_origem(nome, "4. 80 ou mais")
+    n_baixo, taxa_baixo = resumo_meta_origem(nome, "1. menos de 40")
+    ok = n_alto >= 10 and n_baixo >= 10
+    dif_origem[nome] = 100 * (taxa_alto - taxa_baixo) if ok else None
     origem_linhas.append(
         {
             "Origem da coleta": nome,
-            "Metascore 80 ou mais": f"{pct(alto['indicado'].mean())} (n={len(alto)})",
-            "Metascore abaixo de 40": f"{pct(baixo['indicado'].mean())} (n={len(baixo)})",
-            "Diferença (p.p.)": brs(100 * (alto["indicado"].mean() - baixo["indicado"].mean()))
+            "Metascore 80 ou mais": f"{pct(taxa_alto)} (n={n_alto})",
+            "Metascore abaixo de 40": f"{pct(taxa_baixo)} (n={n_baixo})",
+            "Diferença (p.p.)": brs(100 * (taxa_alto - taxa_baixo))
             if ok
             else "sem cálculo (n < 10)",
         }
@@ -802,7 +827,21 @@ texto(
     f"observada acima do mínimo não basta: com {inteiro(n_filmes)} filmes, o "
     f"intervalo ainda inclui valores abaixo dele. A P3 compara a amplitude do "
     f"Metascore com a da nota IMDb; ela não testa se o Metascore, sozinho, "
-    f"separa indicados de não indicados."
+    f"separa indicados de não indicados.\n\n"
+    f"Na pergunta central — “Se eu for produzir um filme agora, que tipo de "
+    f"filme costuma dar mais retorno financeiro sem queimar a reputação com o "
+    f"público?” — P2b é apenas um sinal de premiação: compara franquia e não "
+    f"franquia dentro do Q4 de orçamento na parte guardada. Seu MDE é "
+    f"+{br(100 * p2b_resultado['minimo'])} p.p.; a diferença observada foi "
+    f"{brs(100 * p2b_resultado['obs'])} p.p., com IC 95% "
+    f"[{brs(100 * p2b_resultado['lo'])}; {brs(100 * p2b_resultado['hi'])}] "
+    f"p.p., p-valor {br(p2b_resultado['p'], 4)} e veredito "
+    f"**{p2b_resultado['veredito'].lower()}**. Isso não demonstra maior ROI "
+    f"nem preservação da reputação do público. O ROI apresentado é bruto, "
+    f"uma proxy financeira; métricas por gênero não são aditivas porque um "
+    f"filme multigênero aparece em mais de uma categoria. A cobertura de "
+    f"{meses_cobertos_snapshot}/{meses_configurados_snapshot} meses também "
+    f"limita inferências por janela temporal."
 )
 ```
 
@@ -817,11 +856,11 @@ alt_q2 = alvo[(com_dado["orcamento"] > c25) & (com_dado["orcamento"] <= c50)]
 alt_q4 = alvo[com_dado["orcamento"] > c75]
 alt_dif = 100 * (alt_q4.mean() - alt_q2.mean())
 texto(
-    f"**Como os quartis da P2a foram definidos.** Os quartis formam grupos de "
+    f"**Verificação auxiliar de sensibilidade da P2a.** Os quartis formam grupos de "
     f"tamanho igual, calculados separadamente em cada base: os limites da "
     f"parte guardada não são os da exploração, e filmes com o mesmo orçamento "
-    f"podem cair em quartis vizinhos. Como verificação posterior à abertura, "
-    f"usando os valores de corte da exploração (US$ {br(c25 / 1e6)}, "
+    f"podem cair em quartis vizinhos. Após a abertura, usando os valores de "
+    f"corte da exploração (US$ {br(c25 / 1e6)}, "
     f"{br(c50 / 1e6)} e {br(c75 / 1e6)} milhões), a diferença Q4 menos Q2 na "
     f"parte guardada seria de {brs(alt_dif)} p.p. (Q4 com n={len(alt_q4)}, Q2 "
     f"com n={len(alt_q2)}). O veredito oficial é o da tabela acima; esta "
@@ -836,10 +875,30 @@ a granularidade é década e gênero. Um filme multigênero contribui uma vez
 para cada gênero; portanto, o orçamento aparece repetido entre gêneros.
 Totais financeiros devem ser consultados exclusivamente na `fato_filme`.
 
-**Zero em orçamento e receita significa informação ausente:** no TMDB,
-`orcamento = 0` e `receita = 0` significam "não informado". A
-transformação converte cada zero em nulo e preserva o motivo nas flags
-`orcamento_desconhecido` e `receita_desconhecida`.
+**Nulos, zeros e desconhecidos são distintos:** as flags
+`orcamento_desconhecido` e `receita_desconhecida` preservam a informação de
+ausência; não se deve inferir desconhecimento apenas pelo valor numérico
+zero. Receita zero conhecida pode representar ROI de -100%; para calcular ROI,
+o orçamento precisa ser positivo. As métricas do catálogo aplicam seus filtros
+de forma explícita e mantêm essas flags.
+
+## Priorização da árvore de problemas no catálogo e no painel
+
+```{python}
+#| label: arvore-problemas
+texto(
+    "**Núcleo:** ROI bruto mediano e IQR por gênero; faixas/quartis de "
+    "orçamento e retorno marginal; duração por gênero, com faixas amplas e "
+    "IQR. O retorno marginal do Q4 na parte guardada é exibido separadamente "
+    "como descrição de uma amostra pequena, não como confirmação causal ou "
+    "da hipótese P2.\n\n"
+    "**Condicional/ressalva:** janela de lançamento, limitada pela cobertura "
+    "de 71/300 meses, e crítica versus público apenas para pares com avaliações "
+    "válidas.\n\n"
+    "**Backlog/anexo:** elenco e duplas, licenciamento, franquias/P2, país e "
+    "idioma ficam fora da matriz principal recalibrada."
+)
+```
 
 ## Fim — o que ainda não sabemos e o que fazer
 
@@ -889,10 +948,11 @@ texto(
     f"abaixo de 40, mas a parte guardada não decidiu. Antes de transformar em "
     f"critério de aquisição, repetir o teste do Metascore quando houver mais "
     f"filmes de 2023 em diante com premiação apurada e com coleta mensal.\n"
-    f"- **Acompanhar os indicadores no painel executivo "
-    f"(`painel/painel.html`):** monitorar a evolução anual da taxa de "
-    f"indicação, do volume de títulos e do Metascore médio diretamente pela "
-    f"camada de métricas padronizadas (`src/catalogo.py`)."
+    f"- **Acompanhar a matriz principal no painel "
+    f"(`painel/painel.html`):** usar ROI mediano/IQR, quartis e retorno "
+    f"marginal, além de duração por gênero. A comparação anual de Oscar "
+    f"permanece no relatório como compatibilidade, não como cartão visível "
+    f"na Visão geral atual do painel."
 )
 ```
 
@@ -929,6 +989,19 @@ mostrar(pd.DataFrame(gold_rows))
 
 ## Para o professor
 
+**Snapshot e limitação:** esta entrega adota a Opção A, snapshot local de
+19/12/2026, com 723 filmes na trusted/Gold, 617 na exploração, 106 na parte
+guardada e cobertura de 71/300 meses. A cobertura parcial deve acompanhar a
+leitura de qualquer resultado por período.
+
+**Contrato da Visão geral:** a tela inicial mostra cinco cartões anuais de 2022
+contra 2021 (taxa de indicação, indicados, filmes analisados, orçamento mediano
+e Metascore médio), com variações percentuais ou em pontos percentuais. Em um
+bloco separado, mantém cinco medidas agregadas do núcleo para o snapshot: ROI
+mediano, IQR do ROI, contagem de ROI bruto calculável, retorno bruto ponderado
+e orçamento mediano. Os dois blocos têm conferências independentes contra o
+catálogo abaixo.
+
 ```{python}
 #| label: para-o-professor
 texto(
@@ -958,10 +1031,14 @@ organização editorial deste relatório em Quarto. Todos os códigos,
 consultas, intervalos de confiança e saídas numéricas foram executados e
 validados pela equipe sobre os arquivos locais do repositório.
 
-**Conferência do painel contra o catálogo:** a tabela abaixo verifica
-automaticamente os indicadores da Visão geral gravados em
-`painel/visoes.js` contra uma consulta direta ao `src/catalogo.py`, e traz a
-variação de 2022 sobre 2021, calculada também pelo catálogo.
+**Conferência dos cinco cartões anuais exibidos na Visão geral contra o catálogo:**
+a tabela abaixo verifica os cinco cartões de
+`dados_painel["visao_geral"]["cards"]` em `painel/visoes.js` contra uma consulta
+direta ao `src/catalogo.py` para 2022 e mostra a variação sobre 2021. **“Conferido:
+Sim”** significa que o valor formatado de 2022 no JSON coincide com o valor
+formatado pela consulta direta ao catálogo; “Divergente” indica que não coincide.
+`catalogo.conferir()` também compara essas cinco métricas diretamente com
+Gold/trusted antes da geração do painel.
 
 ```{python}
 #| label: conferencia-painel
@@ -1005,9 +1082,11 @@ FORMATO = {
 
 
 def variacao(metrica):
-    if metrica == "taxa_oscar_indicacao":
-        return brs((v22[metrica] - v21[metrica]) * 100) + " p.p."
-    return brs((v22[metrica] / v21[metrica] - 1) * 100) + "%"
+    valor, unidade = catalogo.variacao_anual(
+        metrica, v22[metrica], v21[metrica]
+    )
+    separador = " " if unidade == "p.p." else ""
+    return brs(valor) + separador + unidade
 
 
 conferencia = []
@@ -1018,7 +1097,7 @@ for card in dados_painel["visao_geral"]["cards"]:
     conferencia.append(
         {
             "Métrica (2022)": card["titulo"],
-            "Valor no Painel": v_painel,
+            "Valor no JSON (`visao_geral`)": v_painel,
             "Valor no Catálogo": v_cat,
             "Conferido": "Sim" if v_painel == v_cat else "Divergente",
             "2021 (catálogo)": FORMATO[cid](v21[cid]) if cid in FORMATO else "N/A",
@@ -1027,4 +1106,58 @@ for card in dados_painel["visao_geral"]["cards"]:
     )
 
 mostrar(pd.DataFrame(conferencia))
+```
+
+\newpage
+
+**Conferência dos cinco indicadores agregados do núcleo:** esta tabela separada
+compara cada valor de `dados_painel["indicadores_nucleo"]` com uma consulta
+direta ao catálogo para a exploração do snapshot. O formato reproduz as unidades
+exibidas no painel; **“Conferido: Sim”** indica igualdade após a formatação.
+`catalogo.conferir()` também compara esses cinco indicadores diretamente com
+Gold/trusted antes da geração do painel.
+
+```{python}
+#| label: conferencia-nucleo
+METRICAS_NUCLEO = [
+    "roi_mediano",
+    "roi_iqr",
+    "n_roi_validos",
+    "retorno_bruto_por_orcamento",
+    "orcamento_mediano",
+]
+catalogo_nucleo = catalogo.consulta(
+    metricas=METRICAS_NUCLEO,
+    agrupamento=[],
+).iloc[0]
+cards_nucleo = {
+    card["id"]: card for card in dados_painel["indicadores_nucleo"]
+}
+
+
+def formatar_nucleo(metrica, valor):
+    if metrica in ("roi_mediano", "roi_iqr", "retorno_bruto_por_orcamento"):
+        return pct(float(valor))
+    if metrica == "n_roi_validos":
+        return inteiro(round(float(valor)))
+    if metrica == "orcamento_mediano":
+        return f"US$ {br(float(valor) / 1e6)} mi"
+    raise ValueError(f"Métrica sem formato de conferência: {metrica}")
+
+
+conferencia_nucleo = []
+for metrica in METRICAS_NUCLEO:
+    card = cards_nucleo[metrica]
+    valor_json = formatar_nucleo(metrica, card["valor"])
+    valor_catalogo = formatar_nucleo(metrica, catalogo_nucleo[metrica])
+    conferencia_nucleo.append(
+        {
+            "Indicador agregado": card["titulo"],
+            "Valor no JSON": valor_json,
+            "Valor no Catálogo": valor_catalogo,
+            "Conferido": "Sim" if valor_json == valor_catalogo else "Divergente",
+        }
+    )
+
+mostrar(pd.DataFrame(conferencia_nucleo))
 ```

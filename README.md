@@ -1,13 +1,13 @@
 # Pipeline de Dados de Filmes — TMDB & OMDb (Da Coleta ao Cliente)
 
-Pipeline ponta a ponta em Python, DuckDB e Quarto, desenvolvido na disciplina **Introdução à Ciência de Dados** (Bacharelado em Sistemas de Informação — IFMA). Coleta, valida, modela e disponibiliza indicadores sobre fatores estruturais e de recepção associados à indicação ao Oscar.
+Pipeline ponta a ponta em Python, DuckDB e Quarto, desenvolvido na disciplina **Introdução à Ciência de Dados** (Bacharelado em Sistemas de Informação — IFMA). Coleta, valida, modela e disponibiliza métricas de retorno bruto, orçamento, duração e sinais condicionais de recepção e premiação.
 
 **Equipe**
 - João Victor Oliveira Silva — matrícula `20231SI0005`
 - Akilan Henderson Ribeiro Gomes — matrícula `20222SI0024`
 
 **Quem decide:** a Diretoria de Curadoria e Aquisições de Catálogo de uma plataforma de streaming ou distribuidora.  
-**Ideia principal:** a origem da coleta infla a taxa de indicação em mais de 9 vezes (36,6% em `legado_popularidade` contra 4,0% em `universo_por_mes`); a recepção crítica é a pista mais forte, mas nenhuma das quatro hipóteses foi decidida na parte guardada.
+**Snapshot adotado para a entrega:** Opção A, coleta local de 19/12/2026. A trusted e a Gold (`fato_filme`) contêm 723 filmes: 617 na exploração e 106 na parte guardada; 2 dos 725 filmes do universo ficaram em quarentena. A coleta cobre 71 de 300 meses configurados, portanto os resultados temporais são parciais. Os dados locais não são versionados no Git.
 
 ---
 
@@ -33,7 +33,7 @@ src/catalogo.py      Camada semântica única: fatos, métricas e conferências
    └──► analises/relatorio.qmd ──► PDF executivo (analises/relatorio.pdf)
 ```
 
-A parte guardada **nunca** entra no catálogo: as views de `src/catalogo.py` filtram `NOT parte_guardada`. Ela só é lida por `src/analise.py`, pelo relatório na validação final e pelo marcador `parte_guardada` do painel autônomo (`painel/gerar_painel.py`).
+A parte guardada **nunca** entra nas métricas de exploração do catálogo: as consultas usuais de `src/catalogo.py` filtram `NOT parte_guardada`. Ela é analisada em separado por `src/analise.py` e aparece no painel apenas como recorte de validação explicitamente identificado.
 
 ---
 
@@ -97,27 +97,26 @@ OMDB_API_KEY=sua_chave_omdb_aqui
 
 ---
 
-## Do clone ao relatório
+## Do clone ao painel e ao relatório
 
 Execute da raiz do projeto, nesta ordem:
 
 ```bash
-cp .env.example .env                                   # só se a fonte exigir chave; preencha as chaves
-uv sync                                                # 1. ambiente
-uv run python src/ingest.py                            # 2. coleta (retoma de data/raw/ se já existir)
-uv run quarto render analises/diagnostico.qmd
-uv run python src/transform.py                         # 3. trusted + quarentena
-uv run quarto render analises/exploracao.qmd           # 4. exploração (só antes de 2023-01-01)
-uv run python src/model.py                             # 5. Gold + testes de integridade
-uv run python src/analise.py                           # 6. hipóteses na parte guardada (semente fixa)
-uv run python src/catalogo.py                          # 7. imprime o catálogo e roda as conferências
-uv run python src/painel.py                            # 8. grava painel/visoes.js
-uv run python src/graficos.py                          # 9. (opcional) gráficos da apresentação
-uv run python painel/gerar_painel.py                   # 10. gera painel/painel.html autônomo
-uv run quarto render analises/relatorio.qmd --to pdf --execute  # 11. PDF do relatório
+uv sync
+cp .env.example .env                                   # preencher localmente apenas se for coletar
+uv run python src/ingest.py                            # coleta/retoma; pode exigir credenciais locais
+uv run quarto render analises/diagnostico.qmd          # diagnóstico da origem
+uv run python src/transform.py                         # trusted + quarentena
+uv run quarto render analises/exploracao.qmd           # exploração anterior a 2023-01-01
+uv run python src/model.py                             # Gold + testes de integridade
+uv run python src/analise.py                           # hipóteses na parte guardada
+uv run python src/catalogo.py                          # catálogo e conferências
+uv run python src/painel.py                            # gera painel/visoes.js
+uv run python painel/gerar_painel.py                   # valida dados e gera painel/painel.html
+uv run quarto render analises/relatorio.qmd             # PDF definido no QMD
 ```
 
-Resultados repetíveis: `src/analise.py` usa `SEED = 20261210` e 10.000 reamostragens.
+Para reproduzir exatamente o snapshot adotado, é necessário ter os arquivos locais de dados da execução de 19/12/2026; `data/` não é incluída no Git. Uma nova coleta pode produzir outro snapshot e outras contagens. A coleta local registrou 71/300 meses, 725 filmes no universo, 2 em quarentena e 723 na trusted/Gold (617 na exploração e 106 na parte guardada). Resultados bootstrap repetíveis usam a semente fixa e 10.000 reamostragens em `src/analise.py`.
 
 ---
 
@@ -125,8 +124,8 @@ Resultados repetíveis: `src/analise.py` usa `SEED = 20261210` e 10.000 reamostr
 
 O projeto possui dois scripts ligados à geração do painel:
 
-- **`src/painel.py`:** grava `painel/visoes.js` exclusivamente com `catalogo.consulta()`, sem fórmulas próprias e sem incluir a parte guardada (2023+). É a fonte conferida pelo relatório (`analises/relatorio.qmd`).
-- **`painel/gerar_painel.py`:** lê `data/gold/*.parquet`, `data/trusted/filmes.parquet` e `painel/painel_modelo.html` para gerar um `painel/painel.html` autônomo com os dados embutidos (incluindo o marcador `parte_guardada`).
+- **`src/painel.py`:** consulta no catálogo as métricas exibidas, documenta suas definições no JSON e preserva os valores anuais de compatibilidade consumidos pelo relatório. A interface principal não inclui a parte guardada na exploração.
+- **`painel/gerar_painel.py`:** executa o gerador baseado no catálogo e copia o template para `painel/painel.html`. Os dados ficam em `painel/visoes.js`, carregado pela página.
 
 Para servir o painel localmente:
 
@@ -136,29 +135,31 @@ uv run python -m http.server 8000 --directory painel
 
 Abra **http://localhost:8000/painel.html** (ou dê duplo clique em `painel/painel.html`; o `visoes.js` é carregado por `<script src>` e funciona também sem servidor). Encerre o servidor com `Ctrl + C`. Se a página mostrar "visoes.js não encontrado", rode `uv run python src/painel.py`.
 
-Seis abas geradas por `src/painel.py`, cada uma com o achado no título:
+O painel segue a árvore de problemas recalibrada:
 
-| Aba | O que mostra |
+| Seção | Papel e conteúdo |
 |---|---|
-| Visão geral | 5 métricas de 2022 contra 2021 (taxa de indicação em p.p.; demais em %) |
-| Evolução | Taxa anual de indicação, 2000–2022, com o pico e o piso destacados |
-| Origem da coleta | Taxa por origem (36,6% contra 4,0%) |
-| Crítica | Taxa por faixa de Metascore e de nota IMDb |
-| Gênero | Taxa por gênero e Drama × Comédia dentro de cada coleta |
-| Orçamento | Taxa por quartil de orçamento, separada por franquia |
+| Visão geral | Cinco cartões anuais de 2022 vs. 2021, com variação em `%`/`p.p.`, e cinco indicadores agregados do núcleo em bloco secundário |
+| ROI por gênero | Mediana e IQR do ROI bruto; grupos multigênero não são aditivos |
+| Orçamento | Quartis, retorno marginal e validação descritiva separada do Q4 guardado |
+| Duração | Mediana, IQR e faixas amplas por gênero |
+| Janela de lançamento | Indicador condicional, com ressalva explícita de 71/300 meses cobertos |
+| Crítica versus público | Correlação apenas entre pares de avaliações válidas |
+| Backlog/anexo | Elenco/duplas, licenciamento, franquias/P2, país e idioma fora da matriz principal |
 
-As visões de `src/painel.py` só têm anos da exploração (até 2022). Para mudar o ano de comparação, edite `ANO` e `ANTERIOR` em `src/painel.py`.
+O JSON fornece os cinco cartões anuais de 2022 vs. 2021 exibidos na Visão geral, com seus deltas em `%`/`p.p.`, e mantém separadamente os cinco indicadores agregados do núcleo. Ambos os blocos são conferidos contra consultas diretas ao catálogo em `analises/relatorio.qmd`.
 
 ---
 
 ## Catálogo de métricas (`src/catalogo.py`)
 
-Toda métrica é definida **uma vez**, com fórmula e filtro, e calculada por `consulta(metricas, agrupamento, recorte)`. O `painel/visoes.js`, os gráficos e o relatório não têm fórmula própria.
+Toda métrica é definida **uma vez**, com fórmula e filtro, e calculada por `consulta(metricas, agrupamento, recorte)`. O `painel/visoes.js` recebe os valores e definições do catálogo; o relatório também consulta o catálogo para validar os valores e calcular sua apresentação anual.
 
 | Fato | Granularidade |
 |---|---|
 | `filmes` | um filme (exploração) |
 | `filme_genero` | um filme em um gênero (um filme multigênero aparece N vezes) |
+| `filmes_guardados` | um filme (somente consultas explicitamente identificadas) |
 | `oscar_genero_decada` | um gênero em uma década (fato agregada) |
 
 | Métrica | Fórmula | Filtro | KPI |
@@ -166,13 +167,24 @@ Toda métrica é definida **uma vez**, com fórmula e filtro, e calculada por `c
 | `num_filmes` | `COUNT(*)` | — | não |
 | `n_base_oscar` | `COUNT(*)` | `tem_dado_omdb = 1` | não |
 | `n_oscar_indicacao` | `SUM(teve_oscar_indicacao)` | `tem_dado_omdb = 1` | não |
-| `taxa_oscar_indicacao` | `SUM(teve_oscar_indicacao) / COUNT(*)` | `tem_dado_omdb = 1` | **sim** |
-| `orcamento_mediano` | `MEDIAN(orcamento)` | `orcamento IS NOT NULL` | não |
+| `taxa_oscar_indicacao` | `SUM(teve_oscar_indicacao) / COUNT(*)` | `tem_dado_omdb = 1` | não |
+| `orcamento_mediano` | `MEDIAN(orcamento)` | orçamento conhecido | não |
+| `roi_mediano_genero` | `MEDIAN(roi_bruto)` por gênero | `roi_bruto IS NOT NULL` | **sim** |
 | `nota_imdb_media`, `metascore_medio` | `AVG(...)` | — | não |
 | `n_base_oscar_genero`, `taxa_oscar_indicacao_genero` | por par filme-gênero | `tem_dado_omdb = 1` | não |
 | `taxa_oscar_indicacao_agregada`, `nota_imdb_media_agregada` | razão das somas na fato agregada | — | não |
 
-O único KPI é a `taxa_oscar_indicacao`, ligada ao objetivo de priorizar títulos com maior potencial de indicação. `num_filmes` conta todos os filmes do ano, enquanto a taxa usa só os que têm dado no OMDb; por isso um ano pode ter um filme a mais que o denominador da taxa (ocorre em 2020: 4 indicados em 47 filmes com OMDb, 48 no total).
+O catálogo distingue medidas de KPIs e documenta fórmula, filtro, unidade, nulos/zeros e restrições de agregação. A Visão geral atual do painel contém cinco medidas agregadas calculadas a partir de `filmes`:
+
+| Indicador do núcleo | Fórmula resumida | Regra principal |
+|---|---|---|
+| ROI bruto mediano | `MEDIAN(roi_bruto)` | apenas ROI calculável |
+| Dispersão do ROI (IQR) | `Q3(ROI) - Q1(ROI)` | apenas ROI calculável |
+| Filmes com ROI bruto calculável | `COUNT(*)` | receita conhecida e orçamento positivo |
+| Retorno bruto ponderado | `SUM(receita) / SUM(orcamento) - 1` | razão de somas nos casos válidos |
+| Orçamento mediano | `MEDIAN(orcamento)` | orçamento não nulo e não marcado como desconhecido |
+
+Além desses agregados, a Visão geral exibe cinco cartões anuais de 2022 contra 2021: taxa e número de indicações, total de filmes, orçamento mediano e Metascore médio. A seção “Para o professor” do relatório confere cada conjunto separadamente contra consultas diretas ao catálogo. Indicadores estratificados por gênero não podem ser somados, pois títulos multigênero aparecem em mais de um grupo.
 
 `conferir()` compara o catálogo com a Gold lida direto (contagens, razões, junções e fato agregada × atômica) e interrompe a execução se algo divergir.
 
@@ -180,19 +192,19 @@ O único KPI é a `taxa_oscar_indicacao`, ligada ao objetivo de priorizar títul
 
 ## Camada Gold e modelo dimensional
 
-| Tabela (`data/gold/*.parquet`) | Papel | Granularidade | Linhas |
-|---|---|---|---:|
-| `dim_data` | Calendário contínuo | 1 linha por dia (2000-01-01 a 2024-12-26) | 9.127 |
-| `dim_origem` | País de produção e idioma original | 1 por combinação | 81 |
-| `dim_perfil` | Status, franquia e origem da coleta | 1 por combinação | 4 |
-| `dim_genero` | Gênero e macrogrupo | 1 por gênero | 19 |
-| `ponte_filme_genero` | Filme × gênero (muitos-para-muitos) | 1 par por filme-gênero | 3.377 |
-| `fato_filme` | Medidas financeiras, notas e premiações | 1 por `tmdb_id` | 1.246 |
-| `fato_oscar_genero_decada` | Indicações por gênero e década | 1 por `decada × genero_sk` | 57 |
+| Tabela (`data/gold/*.parquet`) | Papel | Granularidade |
+|---|---|---|
+| `dim_data` | Calendário | 1 linha por dia |
+| `dim_origem` | País de produção e idioma original | 1 por combinação |
+| `dim_perfil` | Status, franquia e origem da coleta | 1 por combinação |
+| `dim_genero` | Gênero e macrogrupo | 1 por gênero |
+| `ponte_filme_genero` | Ponte muitos-para-muitos | 1 par por filme-gênero |
+| `fato_filme` | Medidas financeiras, notas e premiações | 1 por `tmdb_id` |
+| `fato_oscar_genero_decada` | Indicações por gênero e década | 1 por `decada × genero_sk` |
 
 ### Regras de uso
 - **Não aditividade entre gêneros.** Em `fato_oscar_genero_decada` e `ponte_filme_genero`, um filme multigênero aparece uma vez por gênero. Nunca some orçamento ou receita entre gêneros; totais financeiros saem só de `fato_filme`.
-- **Zero é informação ausente.** `orcamento = 0` e `receita = 0` do TMDB viram `NULL`, e o motivo fica em `orcamento_desconhecido` e `receita_desconhecida`.
+- **Nulos, zeros e desconhecidos são distintos.** As flags `orcamento_desconhecido` e `receita_desconhecida` preservam a informação de ausência. Receita zero conhecida pode representar ROI de -100%; orçamento precisa ser positivo para calcular ROI. Não se deve inferir desconhecimento apenas pelo valor numérico zero.
 - **Alvos de premiação.** `teve_oscar_indicacao` inclui indicados e vencedores; `teve_oscar_vitoria` identifica só os vencedores. Filmes sem dado no OMDb não entram no denominador das taxas (`tem_dado_omdb = 1`).
 - **Origem da coleta.** Nunca misture `legado_popularidade` e `universo_por_mes` sem estratificar: a primeira concentra filmes populares e inflaciona a taxa.
 
@@ -217,13 +229,13 @@ Cada hipótese tem o **mínimo relevante escrito no código antes do cálculo**,
 | P2b — Franquia menos fora de franquia | +10,0 p.p. |
 | P3 — Amplitude do Metascore menos a do IMDb | +3,0 p.p. |
 
-Resultado desta execução (119 filmes, 27 indicados): as quatro hipóteses ficaram em **os dados não decidem**.
+No snapshot de 19/12/2026, a parte guardada contém 106 filmes. Com a semente fixa e 10.000 reamostragens, as quatro hipóteses ficaram em **os dados não decidem**.
 
 ---
 
 ## Relatório
 
-`analises/relatorio.qmd` segue começo, meio, fim e anexo, e termina com **Para o professor**, que confere cada número da Visão geral de `painel/visoes.js` contra uma consulta direta ao catálogo. Gera o PDF `analises/relatorio.pdf`.
+`analises/relatorio.qmd` segue começo, meio, fim e anexo, e termina com **Para o professor**, que apresenta conferências separadas contra o catálogo para os cinco cartões anuais exibidos na Visão geral (2022 vs. 2021) e para os cinco indicadores agregados do núcleo. Gera o PDF `analises/relatorio.pdf`.
 
 Para forçar a renderização em PDF (ignorando eventuais padrões de `_quarto.yml`):
 
